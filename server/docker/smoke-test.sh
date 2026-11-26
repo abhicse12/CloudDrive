@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Smoke test for the Docker images (Phase 8, step 1). Run from the repository root:
+#
+#   bash server/docker/smoke-test.sh
+#
+# Builds both images, checks how they are built, then runs them against a THROWAWAY
+# database in the test Postgres container (never the dev database): migrations,
+# health, a real register → upload → download, and a graceful stop. Cleans up after.
+# Secrets are random per run and only passed as environment variables.
+set -euo pipefail
+
+API=clouddrive-api:local
+MIGRATE=clouddrive-migrate:local
+NET=clouddrive_default            # the docker compose network (db-test is reachable as db-test:5432)
+DB=clouddrive_docker              # throwaway database inside the TEST container
+DB_URL="postgresql://clouddrive:clouddrive_test_password@db-test:5432/$DB"
+PORT=4100                         # host port (4000 may be used by `npm run dev`)
+BASE="http://127.0.0.1:$PORT"
+NAME=clouddrive-api-smoke
+PSQL=(docker exec -i clouddrive-db-test psql -U clouddrive -d clouddrive_test -q -v ON_ERROR_STOP=1)
+
+pass() { printf '  \033[32m✔\033[0m %s\n' "$1"; }
+fail() { printf '  \033[31m✘ %s\033[0m\n' "$1"; exit 1; }
+random() { node -e 'console.log(require("node:crypto").randomBytes(32).toString("base64url"))'; }
+
+WORK=$(mktemp -d)
+cleanup() {
+  docker rm -f "$NAME" >/dev/null 2>&1 || true
+  "${PSQL[@]}" -c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" >/dev/null 2>&1 || true
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+echo "▶ build"
+docker build -q -f server/Dockerfile -t "$API" . >/dev/null
+docker build -q -f server/Dockerfile --target migrate -t "$MIGRATE" . >/dev/null
+pass "images built ($(docker image inspect "$API" --format '{{.Size}}' | awk '{printf "%d MB", $1/1024/1024}') API)"
+
+echo "▶ image checks"
+inside() { docker run --rm --entrypoint sh "$API" -c "$1"; }
+[ "$(inside 'id -u')" != "0" ] || fail "the API runs as root"
+pass "runs as a non-root user ($(inside 'id -un'))"
+inside 'test ! -e /app/server/.env && test ! -e /app/.env' || fail ".env file inside the image"
+pass "no .env file in the image"
+inside 'cd /app/node_modules && test ! -e prisma && test ! -e vitest && test ! -e eslint && test ! -e react' \
+  || fail "dev tools in the runtime image"
+pass "no dev tools (prisma CLI, vitest, eslint, react) in the runtime image"
+inside 'touch /app/server/src/x 2>/dev/null' && fail "the app can modify its own code" || true
+pass "code is read-only for the app user"
+
+echo "▶ production refuses unsafe settings"
+COMMON=(-e DATABASE_URL="$DB_URL" -e JWT_ACCESS_SECRET="$(random)" -e STORAGE_SIGNING_SECRET="$(random)")
+if out=$(docker run --rm --network "$NET" "${COMMON[@]}" -e NODE_ENV=production -e COOKIE_SECURE=true "$API" 2>&1); then
+  fail "production started with the console email provider"
+fi
+grep -q EMAIL_PROVIDER <<<"$out" || fail "production failed, but not for the expected reason: $out"
+pass "NODE_ENV=production refuses EMAIL_PROVIDER=console (SES comes in step 4)"
+
+echo "▶ migrations (throwaway database $DB in the test container)"
+"${PSQL[@]}" -c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" -c "CREATE DATABASE $DB"
+docker run --rm --network "$NET" -e DATABASE_URL="$DB_URL" "$MIGRATE" >"$WORK/migrate.log" 2>&1 \
+  || { cat "$WORK/migrate.log"; fail "migrate deploy failed"; }
+pass "prisma migrate deploy: $(grep -c '^Applying migration' "$WORK/migrate.log" || true) migrations applied"
+
+echo "▶ run the API"
+# NODE_ENV=test until SES exists: reads no .env file, JSON logs, no prod-only rules.
+docker run -d --name "$NAME" --network "$NET" -p "127.0.0.1:$PORT:4000" \
+  "${COMMON[@]}" -e NODE_ENV=test -e LOG_LEVEL=info \
+  -e CORS_ORIGINS="$BASE" -e APP_URL="$BASE" "$API" >/dev/null
+for _ in $(seq 1 60); do
+  status=$(docker inspect "$NAME" --format '{{.State.Health.Status}}')
+  [ "$status" = healthy ] && break
+  [ "$(docker inspect "$NAME" --format '{{.State.Running}}')" = true ] || { docker logs "$NAME"; fail "container exited"; }
+  sleep 1
+done
+[ "$status" = healthy ] || { docker logs "$NAME"; fail "never became healthy ($status)"; }
+pass "Docker HEALTHCHECK: healthy"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/health/ready")" = 200 ] || fail "/api/health/ready is not 200"
+pass "/api/health/ready: database + storage OK"
+
+echo "▶ a real request flow"
+cd "$WORK"
+J=jar.txt
+H=(-H "Origin: $BASE")
+CSRF=$(curl -s -c $J -b $J "$BASE/api/auth/csrf" | node -pe 'JSON.parse(require("fs").readFileSync(0)).data.csrfToken')
+code=$(curl -s -o reg.json -w '%{http_code}' -c $J -b $J "${H[@]}" -H "X-CSRF-Token: $CSRF" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Smoke Test","email":"smoke@example.com","password":"smoke-test-password-1"}' "$BASE/api/auth/register")
+[ "$code" = 201 ] || { cat reg.json; fail "register: $code"; }
+pass "register + login cookie"
+printf 'Hello from the Docker smoke test\n' > hello.txt
+FILE=$(curl -s -b $J "${H[@]}" -H "X-CSRF-Token: $CSRF" -F "files=@hello.txt;type=text/plain" "$BASE/api/files/upload" \
+  | node -pe 'JSON.parse(require("fs").readFileSync(0)).data.uploaded[0].id')
+pass "upload (stored inside the container's writable storage folder)"
+URL=$(curl -s -b $J "$BASE/api/files/$FILE/download" | node -pe 'JSON.parse(require("fs").readFileSync(0)).data.url')
+curl -s "$BASE$URL" -o back.txt
+cmp -s hello.txt back.txt || fail "downloaded bytes differ"
+pass "signed download returns the exact bytes"
+cd - >/dev/null
+
+echo "▶ graceful stop"
+docker stop -t 15 "$NAME" >/dev/null
+[ "$(docker inspect "$NAME" --format '{{.State.ExitCode}}')" = 0 ] || fail "exit code $(docker inspect "$NAME" --format '{{.State.ExitCode}}')"
+docker logs "$NAME" 2>&1 | grep -q 'Shutdown complete' || fail "no graceful shutdown in the logs"
+pass "SIGTERM → graceful shutdown, exit code 0"
+
+echo "✔ all smoke checks passed"

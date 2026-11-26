@@ -1,0 +1,18 @@
+# ALLOW-LIST: Docker receives only what the server image needs. Everything else
+# (node_modules, the client app, docs, .git, coverage, uploaded files...) stays out.
+# Most importantly, no .env file can ever end up inside an image.
+*
+!package.json
+!package-lock.json
+# npm ci checks the lockfile against every workspace, so the client's manifest is
+# needed (only the manifest: no client code goes into the server image).
+!client/package.json
+!server/package.json
+!server/prisma.config.js
+!server/prisma/
+!server/src/
+
+# Never, even inside the allowed folders:
+**/.env
+**/.env.*
+server/src/generated/

@@ -181,6 +181,10 @@ npm test                      # all tests (server tests use the test DB on 5433)
 - Lazy routes can take more than Testing Library's default 1 s under a full run: pass `{ timeout: 5000 }` to
   `findBy*` (see `client/src/router.test.jsx`).
 - Running an external tool via `npx` (e.g. an OpenAPI linter) was blocked by the permission system; ask the user.
+- **Docker + npm workspaces:** `npm ci --omit=dev` still installs the Prisma CLI (an optional PEER of `@prisma/client`,
+  flagged `devOptional`), so the image also needs `--omit=optional`. Never `--omit=peer`: it drops direct dependencies
+  that are also someone's peer (express, pg, zod). React gets in as a "peer" too and is removed explicitly.
+  `server/docker/smoke-test.sh` catches all of these.
 
 ### 0.6 Known follow-ups and accepted risks
 

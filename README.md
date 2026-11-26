@@ -93,6 +93,19 @@ Run from the project root:
 | `npm run db:seed -w server`      | Create (or promote) the admin user from `ADMIN_*` settings                  |
 | `npm run db:studio -w server`    | Browse data in Prisma Studio (localhost:5555)                               |
 
+## Docker image (API)
+
+```bash
+docker build -f server/Dockerfile -t clouddrive-api .                       # the API (non-root)
+docker build -f server/Dockerfile --target migrate -t clouddrive-migrate .  # prisma migrate deploy
+bash server/docker/smoke-test.sh   # builds both, runs them against a throwaway DB, checks everything
+```
+
+Build from the repository root. The image contains production dependencies only, never a
+`.env` file (`.dockerignore` is an allow-list); configuration comes from environment
+variables. `NODE_ENV=production` refuses to start without HTTPS cookies and a real email
+provider, by design.
+
 ## Viewing the database
 
 - **Prisma Studio:** `npm run db:studio -w server`
