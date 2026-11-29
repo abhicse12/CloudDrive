@@ -228,6 +228,21 @@ Phases 1–7 are complete. Phase 8 moves the app to AWS (§10 has the local → 
 It's the main learning phase, so it goes in **small sub-steps, each explained and approved** (back to the normal
 §0.4 rules). AWS costs money: free-tier sizes, and `terraform destroy` instructions for every resource.
 
+**Account rules.**
+
+- The AWS account is on the Free plan with credits.
+- **Never enable IAM Identity Center/SSO or AWS Organizations.** Doing so can upgrade the plan and expire the credits.
+- The CLI uses an IAM user via `aws login` (default profile). Terraform reads those credentials directly.
+- No access keys in any file.
+- Every apply or destroy needs the plan shown first and an explicit "yes".
+
+**Done so far.**
+
+- Step 1 (Dockerfile + `server/docker/smoke-test.sh`).
+- Terraform setup (`infra/`, see `infra/README.md`):
+  - `infra/bootstrap` created the state bucket `clouddrive-tfstate-<account-id>` (versioned, SSE-S3, Block Public Access, HTTPS-only, old versions expire after 30 days);
+  - `infra/live` stores its state there with S3-native locking. Its bucket name lives in the gitignored `backend.hcl`.
+
 1. Inspect the workspace, then propose the Phase 8 step plan and **wait for approval**. Suggested order:
    1. **Dockerfile** (multi-stage, non-root, `npm ci --omit=dev`, healthcheck on `/api/health`) + local `docker run`.
    2. **`S3StorageProvider`** (same interface as `LocalStorageProvider`: upload, download, delete, getMetadata,
