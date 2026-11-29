@@ -40,3 +40,8 @@ backend.hcl
 
 # Query performance check output (server/perf/run.sh)
 server/perf/out/
+
+# Local agent skill installs (not part of the project)
+.agents/
+.claude/skills/
+skills-lock.json
