@@ -217,6 +217,13 @@ Still open:
 - Phase 8: ALB and CloudFront **access logs record full URLs**, so share tokens in `/s/<token>` and
   `/api/public/shares/<token>` would be written there. `redactUrl` only covers the app's own logs. Options then:
   restrict and expire those log buckets, or strip the path/query in a CloudFront log configuration.
+- Phase 8, S3 driver: pre-signed S3 responses **can't carry our file CSP or `nosniff`** (the local
+  `/api/storage` route sends both). Still safe because only safe types are inline, with a safe Content-Type, from a
+  different origin with no cookies. To get the headers back, serve files through CloudFront with a response-headers
+  policy (CloudFront step).
+- Phase 8, files bucket: the text preview `fetch`es the signed URL with a `Range` header, so the bucket needs a CORS
+  rule: `GET`/`HEAD` from `APP_URL` only, expose `Content-Range`. `<img>`, `<video>` and downloads don't need CORS.
+  The task role needs `s3:ListBucket` too, or a missing key answers 403 instead of 404.
 - The category palette (Phase 5) fails the dataviz validator's chroma floor for "Other" (slate, on purpose) and warns on
   CVD/contrast for some pairs. Every chart that uses it therefore labels each category in text (kept in Phase 7).
 - The admin page was tested with unit tests and a production build only; the dev demo account isn't an admin, so

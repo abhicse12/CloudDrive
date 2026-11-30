@@ -2,10 +2,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { assertValidKey } from './keys.js';
 import { StorageProvider } from './StorageProvider.js';
-
-// Keys we generate look like "users/<uuid>/<uuid>". Anything else is refused outright.
-const KEY_FORMAT = /^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/;
 
 /**
  * Keeps files on this machine's disk, under `root`.
@@ -28,9 +26,7 @@ export class LocalStorageProvider extends StorageProvider {
    * and confirming the resolved path is still inside root.
    */
   pathFor(key) {
-    if (typeof key !== 'string' || !KEY_FORMAT.test(key)) {
-      throw new Error(`Invalid storage key: ${key}`);
-    }
+    assertValidKey(key);
     const fullPath = path.resolve(this.root, key);
     if (!fullPath.startsWith(this.root + path.sep)) {
       throw new Error(`Storage key escapes the storage root: ${key}`);

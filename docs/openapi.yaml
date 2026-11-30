@@ -497,7 +497,12 @@ paths:
           }
         - { name: redirect, in: query, schema: { type: boolean, default: false } }
       responses:
-        '200': { description: '{ url, disposition, expiresAt }' }
+        '200':
+          {
+            description:
+              '{ url, disposition, expiresAt }. `url` is a path on this API with the local driver
+              (/api/storage/...) and an absolute S3 pre-signed URL with the s3 driver.',
+          }
         '302': { description: Redirect to the signed URL (redirect=true) }
         '404': { $ref: '#/components/responses/NotFound' }
   /api/files/{id}/restore:

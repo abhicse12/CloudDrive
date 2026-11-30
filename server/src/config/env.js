@@ -66,15 +66,23 @@ const envSchema = z.object({
 
   // ─── Storage ───
   DEFAULT_STORAGE_LIMIT_BYTES: z.coerce.bigint().positive().default(5_368_709_120n), // 5 GiB
-  // "local" keeps files on this machine's disk. "s3" (AWS) is added in Phase 8.
-  STORAGE_DRIVER: z.enum(['local']).default('local'),
+  // "local" keeps files on this machine's disk; "s3" keeps them in a private S3 bucket.
+  STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
   // Relative paths are resolved from the server/ folder, not from wherever npm was run.
   // prefault (not default): the default must also go through serverPath's transform.
   STORAGE_LOCAL_ROOT: serverPath.prefault('./storage-data'),
   UPLOAD_TMP_DIR: serverPath.prefault('./tmp-uploads'),
-  // Signs download links. Separate from JWT_ACCESS_SECRET: one leaked secret must not
-  // compromise both logins and file access.
-  STORAGE_SIGNING_SECRET: z.string().min(32, 'must be at least 32 characters'),
+  // Signs download links (local driver only; S3 signs with the AWS credentials).
+  // Separate from JWT_ACCESS_SECRET: one leaked secret must not compromise both logins
+  // and file access.
+  STORAGE_SIGNING_SECRET: z.string().min(32, 'must be at least 32 characters').optional(),
+  // S3 driver. No access keys here: the AWS SDK finds credentials itself (the CLI
+  // login locally, the ECS task role in AWS).
+  S3_BUCKET: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/, 'must be a valid S3 bucket name')
+    .optional(),
+  AWS_REGION: z.string().min(1).default('ap-south-1'),
   SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300), // 5 minutes
 
   // ─── Uploads ───
@@ -86,8 +94,17 @@ const envSchema = z.object({
   JOBS_ENABLED: z.stringbool().default(true),
 });
 
-// Rules that only apply in production, where a mistake would be a security hole.
+// Rules that depend on other settings, then rules that only apply in production,
+// where a mistake would be a security hole.
 const productionSchema = envSchema
+  .refine((cfg) => cfg.STORAGE_DRIVER !== 'local' || cfg.STORAGE_SIGNING_SECRET, {
+    path: ['STORAGE_SIGNING_SECRET'],
+    message: 'is required when STORAGE_DRIVER is "local"',
+  })
+  .refine((cfg) => cfg.STORAGE_DRIVER !== 's3' || cfg.S3_BUCKET, {
+    path: ['S3_BUCKET'],
+    message: 'is required when STORAGE_DRIVER is "s3"',
+  })
   .refine((cfg) => cfg.NODE_ENV !== 'production' || cfg.COOKIE_SECURE, {
     path: ['COOKIE_SECURE'],
     message: 'must be true in production (cookies would otherwise travel over plain HTTP)',
