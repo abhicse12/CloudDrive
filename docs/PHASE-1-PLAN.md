@@ -224,6 +224,11 @@ Still open:
 - Phase 8, files bucket: the text preview `fetch`es the signed URL with a `Range` header, so the bucket needs a CORS
   rule: `GET`/`HEAD` from `APP_URL` only, expose `Content-Range`. `<img>`, `<video>` and downloads don't need CORS.
   The task role needs `s3:ListBucket` too, or a missing key answers 403 instead of 404.
+- Phase 8, email (SES): the account is in the **SES sandbox** (verified recipients only, 200/day, 1/s), and the
+  sender is a verified Gmail address without a custom domain. SPF/DKIM can't align with gmail.com, so mail may land
+  in spam (Gmail's DMARC is `p=none`; a Yahoo sender would be rejected, `p=reject`). Upgrade path: a domain with Easy
+  DKIM + custom MAIL FROM + DMARC, then request production access, and before that add bounce/complaint handling
+  (configuration set → SNS), or SES may pause sending.
 - The category palette (Phase 5) fails the dataviz validator's chroma floor for "Other" (slate, on purpose) and warns on
   CVD/contrast for some pairs. Every chart that uses it therefore labels each category in text (kept in Phase 7).
 - The admin page was tested with unit tests and a production build only; the dev demo account isn't an admin, so

@@ -61,8 +61,10 @@ const envSchema = z.object({
   // Public URL of the web app, used to build links inside emails (e.g. password reset).
   APP_URL: z.url().default('http://localhost:5173'),
   // "console" prints emails to the server log (development only; refused in production).
-  // "ses" (AWS) is added in Phase 8.
-  EMAIL_PROVIDER: z.enum(['console']).default('console'),
+  // "ses" sends through Amazon SES (no access keys: the AWS SDK finds credentials).
+  EMAIL_PROVIDER: z.enum(['console', 'ses']).default('console'),
+  // Sender address for SES: must be a verified SES identity.
+  EMAIL_FROM: z.email().optional(),
 
   // ─── Storage ───
   DEFAULT_STORAGE_LIMIT_BYTES: z.coerce.bigint().positive().default(5_368_709_120n), // 5 GiB
@@ -104,6 +106,10 @@ const productionSchema = envSchema
   .refine((cfg) => cfg.STORAGE_DRIVER !== 's3' || cfg.S3_BUCKET, {
     path: ['S3_BUCKET'],
     message: 'is required when STORAGE_DRIVER is "s3"',
+  })
+  .refine((cfg) => cfg.EMAIL_PROVIDER !== 'ses' || cfg.EMAIL_FROM, {
+    path: ['EMAIL_FROM'],
+    message: 'is required when EMAIL_PROVIDER is "ses"',
   })
   .refine((cfg) => cfg.NODE_ENV !== 'production' || cfg.COOKIE_SECURE, {
     path: ['COOKIE_SECURE'],

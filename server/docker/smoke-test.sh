@@ -54,7 +54,7 @@ if out=$(docker run --rm --network "$NET" "${COMMON[@]}" -e NODE_ENV=production 
   fail "production started with the console email provider"
 fi
 grep -q EMAIL_PROVIDER <<<"$out" || fail "production failed, but not for the expected reason: $out"
-pass "NODE_ENV=production refuses EMAIL_PROVIDER=console (SES comes in step 4)"
+pass "NODE_ENV=production refuses EMAIL_PROVIDER=console (SES needs EMAIL_PROVIDER=ses)"
 
 echo "▶ migrations (throwaway database $DB in the test container)"
 "${PSQL[@]}" -c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" -c "CREATE DATABASE $DB"

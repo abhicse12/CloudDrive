@@ -136,14 +136,15 @@ refuses to start if any value is missing or invalid. See
 | `COOKIE_SECURE`                       | `false`                 | HTTPS-only cookies (must be `true` in production)      |
 | `PASSWORD_RESET_TTL_MINUTES`          | `30`                    | Reset link lifetime                                    |
 | `APP_URL`                             | `http://localhost:5173` | Web app URL used in email links                        |
-| `EMAIL_PROVIDER`                      | `console`               | `console` prints emails to the log                     |
+| `EMAIL_PROVIDER`                      | `console`               | `console` (log, dev only) or `ses` (Amazon SES)        |
+| `EMAIL_FROM`                          | -                       | Verified SES sender (required for `ses`)               |
 | `DEFAULT_STORAGE_LIMIT_BYTES`         | `5368709120`            | New user quota (5 GiB)                                 |
 | `STORAGE_DRIVER`                      | `local`                 | Where file bytes live: `local` disk or `s3`            |
 | `STORAGE_LOCAL_ROOT`                  | `./storage-data`        | Local storage folder (relative to `server/`)           |
 | `UPLOAD_TMP_DIR`                      | `./tmp-uploads`         | Temp folder for uploads in progress                    |
 | `STORAGE_SIGNING_SECRET`              | -                       | Signs download links; 32+ characters (`local` only)    |
 | `S3_BUCKET`                           | -                       | Bucket name (required for `s3`; no access keys needed) |
-| `AWS_REGION`                          | `ap-south-1`            | Region of the bucket                                   |
+| `AWS_REGION`                          | `ap-south-1`            | Region for S3 and SES                                  |
 | `SIGNED_URL_TTL_SECONDS`              | `300`                   | Download link lifetime (5 min)                         |
 | `MAX_FILE_SIZE_MB`                    | `100`                   | Largest single file                                    |
 | `MAX_FILES_PER_UPLOAD`                | `20`                    | Files per upload request                               |
