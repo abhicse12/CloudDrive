@@ -25,6 +25,23 @@ terraform -chdir=infra/live init -backend-config=backend.hcl
 In PowerShell, write `backend.hcl` with `| Out-File -Encoding ascii infra/live/backend.hcl`
 (Terraform can't read the default UTF-16 output).
 
+## What `live/` creates so far
+
+| File         | Resources                                                                                                                 | Cost                        |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `storage.tf` | files bucket `clouddrive-files-dev-<account-id>`: private, SSE-S3, HTTPS only, CORS for `app_origins`, no versioning      | ~$0.025/GB-month + requests |
+| `ecr.tf`     | repositories `clouddrive-api`, `clouddrive-migrate`: immutable tags, scan on push, keep the 10 newest images              | ~$0.10/GB-month of images   |
+| `iam.tf`     | role `clouddrive-dev-api-task` (ECS tasks of this account only): Get/Put/Delete under `users/*`, ListBucket on the bucket | free                        |
+
+No hourly costs yet. `force_destroy` (bucket) and `force_delete` (ECR) are on for this dev
+stack, so `destroy` also deletes stored files and images.
+
+Check the provider against the real bucket (your own login; leaves nothing behind):
+
+```sh
+S3_TEST_BUCKET=$(terraform -chdir=infra/live output -raw files_bucket) npm run test:s3 -w server
+```
+
 ## Daily use
 
 ```sh

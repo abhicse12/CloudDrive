@@ -42,10 +42,14 @@ export default defineConfig([
     },
   },
 
-  // Command-line tools (server/perf): Node scripts whose output IS the console.
+  // Command-line tools (server/perf, server/scripts): Node scripts whose output IS the console.
   {
     files: ['server/perf/**/*.mjs'],
     languageOptions: { globals: globals.node },
+  },
+  {
+    files: ['server/scripts/**/*.js'],
+    rules: { 'no-console': 'off' },
   },
 
   // Browser code: the React app
