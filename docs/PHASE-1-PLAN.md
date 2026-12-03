@@ -195,6 +195,9 @@ Accepted in the Phase 7 security review (with the reason):
   The suggested fix downgrades Prisma to 6 (breaking), and an npm override didn't take. Re-check on the next Prisma upgrade.
 - **`npm audit`: moderate (`minimatch`)** via ESLint: dev-only, input is our own glob patterns. ESLint 10.15 fixes
   it but was only 10 days old at review time; upgrade later.
+- **`npm audit`: critical (`cross-spawn` 7.0.6, GHSA-ghv9-86vm-4v8m**, command injection on Windows when spawning
+  batch files; seen 2026-12-03) via ESLint and the Prisma CLI: dev-only, not in the runtime image. The fixed 7.1.x
+  releases were only days old, so **update after ~2 weeks** (mid-December 2026) in a separate `chore` commit.
 - **The public download counter is a GET**, so another site could inflate "Downloads" with `<img src=…>`. It's only a
   counter (no data leaves without the token); making it a POST would break plain `<a href>` downloads.
 - **Signed file URLs can be reused for their 5 minutes** without a limit (bandwidth only). In AWS they become S3
