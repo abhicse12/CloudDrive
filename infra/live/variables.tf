@@ -10,6 +10,16 @@ variable "app_origins" {
   default     = ["http://localhost:5173"]
 }
 
+variable "ses_sender_email" {
+  description = "Verified SES sender address (EMAIL_FROM). Set it in the gitignored terraform.tfvars."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.ses_sender_email))
+    error_message = "ses_sender_email must be an email address."
+  }
+}
+
 variable "environment" {
   description = "Environment name, used in resource names and tags."
   type        = string

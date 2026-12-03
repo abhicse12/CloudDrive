@@ -27,19 +27,29 @@ In PowerShell, write `backend.hcl` with `| Out-File -Encoding ascii infra/live/b
 
 ## What `live/` creates so far
 
-| File         | Resources                                                                                                                 | Cost                        |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| `storage.tf` | files bucket `clouddrive-files-dev-<account-id>`: private, SSE-S3, HTTPS only, CORS for `app_origins`, no versioning      | ~$0.025/GB-month + requests |
-| `ecr.tf`     | repositories `clouddrive-api`, `clouddrive-migrate`: immutable tags, scan on push, keep the 10 newest images              | ~$0.10/GB-month of images   |
-| `iam.tf`     | role `clouddrive-dev-api-task` (ECS tasks of this account only): Get/Put/Delete under `users/*`, ListBucket on the bucket | free                        |
+| File         | Resources                                                                                                                                                                | Cost                        |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
+| `storage.tf` | files bucket `clouddrive-files-dev-<account-id>`: private, SSE-S3, HTTPS only, CORS for `app_origins`, no versioning                                                     | ~$0.025/GB-month + requests |
+| `ecr.tf`     | repositories `clouddrive-api`, `clouddrive-migrate`: immutable tags, scan on push, keep the 10 newest images                                                             | ~$0.10/GB-month of images   |
+| `iam.tf`     | role `clouddrive-dev-api-task` (ECS tasks of this account only): Get/Put/Delete under `users/*`, ListBucket on the bucket, `ses:SendEmail` from the verified sender only | free                        |
+| `ses.tf`     | SES email identity for `ses_sender_email` (set in the gitignored `terraform.tfvars`); the account stays in the SES sandbox                                               | $0.10 per 1000 emails       |
 
 No hourly costs yet. `force_destroy` (bucket) and `force_delete` (ECR) are on for this dev
 stack, so `destroy` also deletes stored files and images.
+
+Before the first plan, create `infra/live/terraform.tfvars` (gitignored):
+
+```hcl
+ses_sender_email = "you@example.com"   # a Gmail/Outlook address; Yahoo senders are rejected (DMARC p=reject)
+```
+
+After `apply`, click the verification link AWS emails to that address (check spam too).
 
 Check the provider against the real bucket (your own login; leaves nothing behind):
 
 ```sh
 S3_TEST_BUCKET=$(terraform -chdir=infra/live output -raw files_bucket) npm run test:s3 -w server
+SES_TEST_FROM=you@example.com npm run test:ses -w server   # sends one email to that address
 ```
 
 ## Daily use

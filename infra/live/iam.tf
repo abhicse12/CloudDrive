@@ -24,7 +24,7 @@ data "aws_iam_policy_document" "api_task_trust" {
 
 resource "aws_iam_role" "api_task" {
   name               = "clouddrive-${var.environment}-api-task"
-  description        = "CloudDrive API task: read/write user files in the files bucket only"
+  description        = "CloudDrive API task: user files in the files bucket, email from the verified sender"
   assume_role_policy = data.aws_iam_policy_document.api_task_trust.json
 }
 
@@ -51,6 +51,21 @@ data "aws_iam_policy_document" "api_task_files" {
     effect    = "Allow"
     actions   = ["s3:ListBucket"]
     resources = [aws_s3_bucket.files.arn]
+  }
+
+  # Email: send only through our verified identity, and only with it as the From
+  # address. The app can't send as anyone else.
+  statement {
+    sid       = "SendEmail"
+    effect    = "Allow"
+    actions   = ["ses:SendEmail"]
+    resources = [aws_sesv2_email_identity.sender.arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ses:FromAddress"
+      values   = [var.ses_sender_email]
+    }
   }
 }
 

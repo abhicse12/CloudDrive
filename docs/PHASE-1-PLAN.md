@@ -229,7 +229,8 @@ Still open:
   The task role needs `s3:ListBucket` too, or a missing key answers 403 instead of 404.
 - Phase 8, email (SES): the account is in the **SES sandbox** (verified recipients only, 200/day, 1/s), and the
   sender is a verified Gmail address without a custom domain. SPF/DKIM can't align with gmail.com, so mail may land
-  in spam (Gmail's DMARC is `p=none`; a Yahoo sender would be rejected, `p=reject`). Upgrade path: a domain with Easy
+  in spam (Gmail's DMARC is `p=none`; a Yahoo sender would be rejected, `p=reject`). Confirmed on 2026-12-03:
+  the `npm run test:ses` email landed in Gmail's spam folder. Upgrade path: a domain with Easy
   DKIM + custom MAIL FROM + DMARC, then request production access, and before that add bounce/complaint handling
   (configuration set → SNS), or SES may pause sending.
 - The category palette (Phase 5) fails the dataviz validator's chroma floor for "Other" (slate, on purpose) and warns on
