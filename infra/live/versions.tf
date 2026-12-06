@@ -9,6 +9,11 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.0"
     }
+    # Ephemeral random_password (>= 3.7): generated during apply, never stored in state.
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.7"
+    }
   }
 
   # Partial configuration: the bucket name (it contains the account ID) comes from the

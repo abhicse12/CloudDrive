@@ -27,16 +27,17 @@ In PowerShell, write `backend.hcl` with `| Out-File -Encoding ascii infra/live/b
 
 ## What `live/` creates so far
 
-| File                 | Resources                                                                                                                                                                                                                    | Cost                        |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| `storage.tf`         | files bucket `clouddrive-files-dev-<account-id>`: private, SSE-S3, HTTPS only, CORS for `app_origins`, no versioning                                                                                                         | ~$0.025/GB-month + requests |
-| `ecr.tf`             | repositories `clouddrive-api`, `clouddrive-migrate`: immutable tags, scan on push, keep the 10 newest images                                                                                                                 | ~$0.10/GB-month of images   |
-| `iam.tf`             | role `clouddrive-dev-api-task` (ECS tasks of this account only): Get/Put/Delete under `users/*`, ListBucket on the bucket, `ses:SendEmail` from the verified sender only                                                     | free                        |
-| `ses.tf`             | SES email identity for `ses_sender_email` (set in the gitignored `terraform.tfvars`); the account stays in the SES sandbox                                                                                                   | $0.10 per 1000 emails       |
-| `network.tf`         | VPC `10.20.0.0/16`; public `10.20.0-1.0/24` and private `10.20.10-11.0/24` subnets in ap-south-1a/1b; internet gateway; private route table with no internet route; free S3 gateway endpoint; default security group emptied | free                        |
-| `security_groups.tf` | `alb` → `app` (4000) → `db` (5432), each allowed only from the previous group; `app` may call HTTPS anywhere. No NAT Gateway (~$40/month): tasks run in public subnets, reachable only through the ALB                       | free                        |
+| File                 | Resources                                                                                                                                                                                                                                                          | Cost                                                                                              |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| `storage.tf`         | files bucket `clouddrive-files-dev-<account-id>`: private, SSE-S3, HTTPS only, CORS for `app_origins`, no versioning                                                                                                                                               | ~$0.025/GB-month + requests                                                                       |
+| `ecr.tf`             | repositories `clouddrive-api`, `clouddrive-migrate`: immutable tags, scan on push, keep the 10 newest images                                                                                                                                                       | ~$0.10/GB-month of images                                                                         |
+| `iam.tf`             | role `clouddrive-dev-api-task` (ECS tasks of this account only): Get/Put/Delete under `users/*`, ListBucket on the bucket, `ses:SendEmail` from the verified sender only                                                                                           | free                                                                                              |
+| `ses.tf`             | SES email identity for `ses_sender_email` (set in the gitignored `terraform.tfvars`); the account stays in the SES sandbox                                                                                                                                         | $0.10 per 1000 emails                                                                             |
+| `network.tf`         | VPC `10.20.0.0/16`; public `10.20.0-1.0/24` and private `10.20.10-11.0/24` subnets in ap-south-1a/1b; internet gateway; private route table with no internet route; free S3 gateway endpoint; default security group emptied                                       | free                                                                                              |
+| `security_groups.tf` | `alb` → `app` (4000) → `db` (5432), each allowed only from the previous group; `app` may call HTTPS anywhere. No NAT Gateway (~$40/month): tasks run in public subnets, reachable only through the ALB                                                             | free                                                                                              |
+| `rds.tf`             | PostgreSQL 17 `db.t4g.micro`, single-AZ, 20 GB gp3, encrypted, private subnets only, TLS enforced, deletion protection on, no final snapshot. Password: ephemeral + write-only (never in state); `DATABASE_URL` in SSM SecureString `/clouddrive/dev/database-url` | **$0.021/hour (~$15.33/month) while running** + $2.62/month storage (also when stopped); SSM free |
 
-No hourly costs yet. `force_destroy` (bucket) and `force_delete` (ECR) are on for this dev
+**`rds.tf` has an hourly cost** (the only one so far): stop the database when not in use (`aws rds stop-db-instance --db-instance-identifier clouddrive-dev`; AWS starts it again after 7 days). `force_destroy` (bucket) and `force_delete` (ECR) are on for this dev
 stack, so `destroy` also deletes stored files and images.
 
 Before the first plan, create `infra/live/terraform.tfvars` (gitignored):
@@ -74,6 +75,10 @@ aws configure export-credentials --format powershell | Invoke-Expression
 Order matters: the stack first, its state bucket last.
 
 ```sh
+# 1. The database has deletion protection: set `deletion_protection = false` in
+#    infra/live/rds.tf, then apply that one change.
+terraform -chdir=infra/live apply
+# 2. Everything else (no final snapshot is kept: nothing keeps costing money).
 terraform -chdir=infra/live destroy
 terraform -chdir=infra/bootstrap destroy    # also removes every old state version
 ```
