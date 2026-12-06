@@ -18,6 +18,12 @@ PORT=4100                         # host port (4000 may be used by `npm run dev`
 BASE="http://127.0.0.1:$PORT"
 NAME=clouddrive-api-smoke
 PSQL=(docker exec -i clouddrive-db-test psql -U clouddrive -d clouddrive_test -q -v ON_ERROR_STOP=1)
+# Like ECS (readonlyRootFilesystem): nothing in the image is writable, only these mounts.
+# Read-only problems then show up here instead of on AWS.
+RO=(--read-only --tmpfs /tmp:rw,size=64m)
+RO_API=("${RO[@]}"
+  --tmpfs /app/server/tmp-uploads:rw,size=64m,uid=1000,gid=1000,mode=0700
+  --tmpfs /app/server/storage-data:rw,size=64m,uid=1000,gid=1000,mode=0700)
 
 pass() { printf '  \033[32m✔\033[0m %s\n' "$1"; }
 fail() { printf '  \033[31m✘ %s\033[0m\n' "$1"; exit 1; }
@@ -56,15 +62,15 @@ fi
 grep -q EMAIL_PROVIDER <<<"$out" || fail "production failed, but not for the expected reason: $out"
 pass "NODE_ENV=production refuses EMAIL_PROVIDER=console (SES needs EMAIL_PROVIDER=ses)"
 
-echo "▶ migrations (throwaway database $DB in the test container)"
+echo "▶ migrations (throwaway database $DB in the test container, read-only root)"
 "${PSQL[@]}" -c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" -c "CREATE DATABASE $DB"
-docker run --rm --network "$NET" -e DATABASE_URL="$DB_URL" "$MIGRATE" >"$WORK/migrate.log" 2>&1 \
+docker run --rm "${RO[@]}" --network "$NET" -e DATABASE_URL="$DB_URL" "$MIGRATE" >"$WORK/migrate.log" 2>&1 \
   || { cat "$WORK/migrate.log"; fail "migrate deploy failed"; }
 pass "prisma migrate deploy: $(grep -c '^Applying migration' "$WORK/migrate.log" || true) migrations applied"
 
-echo "▶ run the API"
-# NODE_ENV=test until SES exists: reads no .env file, JSON logs, no prod-only rules.
-docker run -d --name "$NAME" --network "$NET" -p "127.0.0.1:$PORT:4000" \
+echo "▶ run the API (read-only root; writable: /tmp, tmp-uploads, storage-data)"
+# NODE_ENV=test: reads no .env file, JSON logs, no prod-only rules (local storage, console email).
+docker run -d --name "$NAME" "${RO_API[@]}" --network "$NET" -p "127.0.0.1:$PORT:4000" \
   "${COMMON[@]}" -e NODE_ENV=test -e LOG_LEVEL=info \
   -e CORS_ORIGINS="$BASE" -e APP_URL="$BASE" "$API" >/dev/null
 for _ in $(seq 1 60); do
@@ -75,6 +81,8 @@ for _ in $(seq 1 60); do
 done
 [ "$status" = healthy ] || { docker logs "$NAME"; fail "never became healthy ($status)"; }
 pass "Docker HEALTHCHECK: healthy"
+docker exec "$NAME" sh -c 'touch /app/server/x 2>/dev/null' && fail "the root filesystem is writable" || true
+pass "root filesystem is read-only (only the mounted folders are writable)"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/health/ready")" = 200 ] || fail "/api/health/ready is not 200"
 pass "/api/health/ready: database + storage OK"
 
@@ -89,9 +97,13 @@ code=$(curl -s -o reg.json -w '%{http_code}' -c $J -b $J "${H[@]}" -H "X-CSRF-To
 [ "$code" = 201 ] || { cat reg.json; fail "register: $code"; }
 pass "register + login cookie"
 printf 'Hello from the Docker smoke test\n' > hello.txt
-FILE=$(curl -s -b $J "${H[@]}" -H "X-CSRF-Token: $CSRF" -F "files=@hello.txt;type=text/plain" "$BASE/api/files/upload" \
-  | node -pe 'JSON.parse(require("fs").readFileSync(0)).data.uploaded[0].id')
-pass "upload (stored inside the container's writable storage folder)"
+code=$(curl -s -o up.json -w '%{http_code}' -b $J "${H[@]}" -H "X-CSRF-Token: $CSRF" \
+  -F "files=@hello.txt;type=text/plain" "$BASE/api/files/upload")
+FILE=$(node -pe 'JSON.parse(require("fs").readFileSync("up.json")).data?.uploaded?.[0]?.id ?? ""')
+[ "$code" = 201 ] && [ -n "$FILE" ] || {
+  cat up.json; docker logs "$NAME" 2>&1 | tail -5; fail "upload: HTTP $code (is tmp-uploads writable?)"
+}
+pass "upload (temp file + stored file on the writable mounts)"
 URL=$(curl -s -b $J "$BASE/api/files/$FILE/download" | node -pe 'JSON.parse(require("fs").readFileSync(0)).data.url')
 curl -s "$BASE$URL" -o back.txt
 cmp -s hello.txt back.txt || fail "downloaded bytes differ"

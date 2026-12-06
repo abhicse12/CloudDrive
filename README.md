@@ -99,7 +99,18 @@ Run from the project root:
 docker build -f server/Dockerfile -t clouddrive-api .                       # the API (non-root)
 docker build -f server/Dockerfile --target migrate -t clouddrive-migrate .  # prisma migrate deploy
 bash server/docker/smoke-test.sh   # builds both, runs them against a throwaway DB, checks everything
+bash server/docker/tls-test.sh     # verified TLS to a TLS-only Postgres, with the exact AWS URL formats
 ```
+
+Both scripts run the containers with a **read-only root filesystem** (like ECS), with
+only `/tmp`, `tmp-uploads` and `storage-data` mounted writable. The images carry the Amazon
+RDS CA certificates (checksum-pinned) in `/app/certs/`. The app and the migrations need
+**different** `DATABASE_URL` TLS parameters (see `tls-test.sh` for why):
+
+| Container  | TLS part of `DATABASE_URL`                                             |
+| ---------- | ---------------------------------------------------------------------- |
+| API        | `?sslmode=verify-full&sslrootcert=/app/certs/rds-global-bundle.pem`    |
+| migrations | `?sslmode=require&sslcert=/app/certs/rds-root-ca.pem&sslaccept=strict` |
 
 Build from the repository root. The image contains production dependencies only, never a
 `.env` file (`.dockerignore` is an allow-list); configuration comes from environment

@@ -11,6 +11,7 @@
 !server/prisma.config.js
 !server/prisma/
 !server/src/
+!server/docker/extract-rds-ca.mjs
 
 # Never, even inside the allowed folders:
 **/.env

@@ -185,6 +185,16 @@ npm test                      # all tests (server tests use the test DB on 5433)
   flagged `devOptional`), so the image also needs `--omit=optional`. Never `--omit=peer`: it drops direct dependencies
   that are also someone's peer (express, pg, zod). React gets in as a "peer" too and is removed explicitly.
   `server/docker/smoke-test.sh` catches all of these.
+- **TLS to RDS needs two URL formats** (`server/docker/tls-test.sh` proves each): the app's `pg` driver uses
+  `sslmode=verify-full&sslrootcert=<bundle>`; Prisma's migration engine silently IGNORES those (it connected with an
+  untrusted CA) and needs `sslmode=require&sslcert=<ca>&sslaccept=strict`, and it reads only the FIRST certificate of
+  the file, so it gets the single ap-south-1 root extracted from the bundle at build time.
+- Prisma downloads the migration engine for the OpenSSL it finds at install time: install `openssl` in the build
+  stage too, or it fetches another engine at migration time (fails with a read-only filesystem).
+- Docker: `ADD <url>` creates files with mode 0600; `COPY --chmod` also applies to a folder it creates (a 0444
+  folder can't be entered). `chmod` in the source stage instead. `--tmpfs` is root-owned: pass `uid=1000,gid=1000`.
+- Git Bash: `MSYS_NO_PATHCONV=1` (for docker `/app/...` paths) breaks Windows programs that get `/tmp/...` paths
+  (openssl); use `cygpath -m` paths (`C:/...`), which both understand.
 
 ### 0.6 Known follow-ups and accepted risks
 

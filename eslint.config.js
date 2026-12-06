@@ -44,7 +44,7 @@ export default defineConfig([
 
   // Command-line tools (server/perf, server/scripts): Node scripts whose output IS the console.
   {
-    files: ['server/perf/**/*.mjs'],
+    files: ['server/perf/**/*.mjs', 'server/docker/**/*.mjs'],
     languageOptions: { globals: globals.node },
   },
   {

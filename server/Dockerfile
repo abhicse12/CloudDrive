@@ -9,6 +9,7 @@
 # Stages:
 #   build      all dependencies (incl. the Prisma CLI) + `prisma generate`
 #   prod-deps  production dependencies only (npm ci --omit=dev)
+#   certs      Amazon RDS CA certificates (checksum-pinned) for verified TLS to the database
 #   migrate    one-off task: `prisma migrate deploy` (needs the CLI, a devDependency)
 #   runtime    the API: production deps + code + generated client, non-root (default)
 
@@ -27,6 +28,10 @@ COPY server/package.json server/
 
 # ─── build ───────────────────────────────────────────────────────────────────
 FROM base AS build
+# OpenSSL here too: Prisma downloads the migration engine built for the OpenSSL it finds.
+# Without it, it falls back to an OpenSSL 1.1 build, then tries to fetch the 3.x one at
+# migration time (fails with a read-only filesystem, and shouldn't download at runtime).
+RUN apt-get update && apt-get install -y --no-install-recommends openssl   && rm -rf /var/lib/apt/lists/*
 RUN npm ci --workspace server --include-workspace-root=false && mkdir -p server/node_modules
 COPY server/prisma.config.js server/
 COPY server/prisma server/prisma
@@ -52,14 +57,33 @@ RUN npm ci --workspace server --include-workspace-root=false --omit=dev --omit=o
   # May not exist (npm hoists everything it can); COPY below needs the folder.
   && mkdir -p server/node_modules
 
+# ─── certs ───────────────────────────────────────────────────────────────────
+# RDS servers present certificates from Amazon's own CAs, which Node doesn't trust by
+# default. The bundle is pinned by checksum: if AWS changes it, the build fails until the
+# new checksum is reviewed here. (Check with: curl -fsS <url> | sha256sum)
+FROM node:${NODE_VERSION}-bookworm-slim AS certs
+ADD --checksum=sha256:90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b   https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /certs/rds-global-bundle.pem
+COPY server/docker/extract-rds-ca.mjs /certs/
+# The migration engine reads only the first certificate of a file: give it just our root
+# (it must match ca_cert_identifier in infra/live/rds.tf).
+ARG RDS_CA_NAME="Amazon RDS ap-south-1 Root CA RSA2048 G1"
+# chmod: read-only for everyone (ADD gives remote files 0600, unreadable for the app
+# user). Done here, not with COPY --chmod, which would also apply to the new /app/certs folder.
+RUN RDS_CA_NAME="$RDS_CA_NAME" node /certs/extract-rds-ca.mjs /certs/rds-global-bundle.pem /certs/rds-root-ca.pem   && chmod 0444 /certs/*.pem
+
 # ─── migrate ─────────────────────────────────────────────────────────────────
 # Run once per deploy, BEFORE the new API version starts (ECS one-off task in AWS).
 FROM node:${NODE_VERSION}-bookworm-slim AS migrate
+# The migration engine looks for OpenSSL on the system (slim images don't have the CLI).
+RUN apt-get update && apt-get install -y --no-install-recommends openssl   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/server/node_modules ./server/node_modules
 COPY server/package.json server/prisma.config.js server/
 COPY server/prisma server/prisma
+# Migration URL: ...?sslmode=require&sslcert=/app/certs/rds-root-ca.pem&sslaccept=strict
+# (this engine silently IGNORES sslmode=verify-full / sslrootcert: see server/docker/tls-test.sh).
+COPY --from=certs /certs/rds-root-ca.pem /app/certs/rds-root-ca.pem
 USER node
 WORKDIR /app/server
 # DATABASE_URL comes from the environment (SSM Parameter Store in AWS). No .env exists here.
@@ -77,8 +101,11 @@ COPY package.json ./
 COPY server/package.json server/
 COPY server/src server/src
 COPY --from=build /app/server/src/generated server/src/generated
+# App URL: ...?sslmode=verify-full&sslrootcert=/app/certs/rds-global-bundle.pem
+COPY --from=certs /certs/rds-global-bundle.pem /app/certs/rds-global-bundle.pem
 # The only writable places: local file storage and upload temp files. (In AWS, files go
-# to S3; these folders are then only used for uploads in progress.)
+# to S3, and the root filesystem is read-only: ECS mounts a writable volume on
+# tmp-uploads; the smoke test does the same with --read-only + tmpfs.)
 RUN mkdir -p server/storage-data server/tmp-uploads \
   && chown node:node server/storage-data server/tmp-uploads
 USER node
