@@ -27,12 +27,14 @@ In PowerShell, write `backend.hcl` with `| Out-File -Encoding ascii infra/live/b
 
 ## What `live/` creates so far
 
-| File         | Resources                                                                                                                                                                | Cost                        |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
-| `storage.tf` | files bucket `clouddrive-files-dev-<account-id>`: private, SSE-S3, HTTPS only, CORS for `app_origins`, no versioning                                                     | ~$0.025/GB-month + requests |
-| `ecr.tf`     | repositories `clouddrive-api`, `clouddrive-migrate`: immutable tags, scan on push, keep the 10 newest images                                                             | ~$0.10/GB-month of images   |
-| `iam.tf`     | role `clouddrive-dev-api-task` (ECS tasks of this account only): Get/Put/Delete under `users/*`, ListBucket on the bucket, `ses:SendEmail` from the verified sender only | free                        |
-| `ses.tf`     | SES email identity for `ses_sender_email` (set in the gitignored `terraform.tfvars`); the account stays in the SES sandbox                                               | $0.10 per 1000 emails       |
+| File                 | Resources                                                                                                                                                                                                                    | Cost                        |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `storage.tf`         | files bucket `clouddrive-files-dev-<account-id>`: private, SSE-S3, HTTPS only, CORS for `app_origins`, no versioning                                                                                                         | ~$0.025/GB-month + requests |
+| `ecr.tf`             | repositories `clouddrive-api`, `clouddrive-migrate`: immutable tags, scan on push, keep the 10 newest images                                                                                                                 | ~$0.10/GB-month of images   |
+| `iam.tf`             | role `clouddrive-dev-api-task` (ECS tasks of this account only): Get/Put/Delete under `users/*`, ListBucket on the bucket, `ses:SendEmail` from the verified sender only                                                     | free                        |
+| `ses.tf`             | SES email identity for `ses_sender_email` (set in the gitignored `terraform.tfvars`); the account stays in the SES sandbox                                                                                                   | $0.10 per 1000 emails       |
+| `network.tf`         | VPC `10.20.0.0/16`; public `10.20.0-1.0/24` and private `10.20.10-11.0/24` subnets in ap-south-1a/1b; internet gateway; private route table with no internet route; free S3 gateway endpoint; default security group emptied | free                        |
+| `security_groups.tf` | `alb` → `app` (4000) → `db` (5432), each allowed only from the previous group; `app` may call HTTPS anywhere. No NAT Gateway (~$40/month): tasks run in public subnets, reachable only through the ALB                       | free                        |
 
 No hourly costs yet. `force_destroy` (bucket) and `force_delete` (ECR) are on for this dev
 stack, so `destroy` also deletes stored files and images.
@@ -55,6 +57,7 @@ SES_TEST_FROM=you@example.com npm run test:ses -w server   # sends one email to 
 ## Daily use
 
 ```sh
+terraform -chdir=infra/live test     # guard rails (tests/*.tftest.hcl), on a plan: creates nothing
 terraform -chdir=infra/live plan     # read-only: shows what would change
 terraform -chdir=infra/live apply    # only after reviewing the plan
 ```
