@@ -1,7 +1,7 @@
 # CloudDrive — Phase 1: Planning & Architecture
 
-> Status: **Plan confirmed. Phases 1–7 are built and committed.** Next: Phase 8 (AWS deployment).
-> Plan written 2026-11-05 · Progress section last updated 2026-11-24
+> Status: **Phases 1–7 built and committed. Phase 8 (AWS) in progress:** API running on ECS Fargate with RDS, not yet reachable (ALB next).
+> Plan written 2026-11-05 · Progress section last updated 2026-12-08
 
 Contents
 
@@ -28,17 +28,17 @@ This section is the hand-off. A new session should read it first, then `README.m
 
 ### 0.1 Status by phase
 
-| Phase                         | Status      | What exists                                                                                          |
-| ----------------------------- | ----------- | ---------------------------------------------------------------------------------------------------- |
-| 1. Planning                   | ✅ Done     | This document                                                                                        |
-| 2. Backend foundation         | ✅ Done     | Workspaces, Express 5, Prisma 7 + migrations, Docker Postgres, health checks, Vitest                 |
-| 3+4. Auth + frontend (merged) | ✅ Done     | Cookie JWT + rotating refresh sessions, CSRF, rate limits; React app, auth pages, landing, settings  |
-| 5A. Core backend (B1–B6)      | ✅ Done     | Storage layer, folders, uploads, file actions, trash + jobs, dashboard API                           |
-| 5B. Core frontend (U1–U6)     | ✅ Done     | My Files, uploads, selection/menus/move/rename, preview/download, Trash page, dashboard              |
-| 6A. Sharing & admin backend   | ✅ Done     | Share links (owner + public), admin users/stats. See §0.2b                                           |
-| 6B. Sharing & admin UI        | ✅ Done     | Share dialog, public `/s/:token` page, Shared page, Admin page. See §0.2b                            |
-| 7. Testing & optimisation     | ✅ Done     | IDOR sweep, quota concurrency, coverage, security review, EXPLAIN, frontend tidy-ups, OpenAPI. §0.2c |
-| **8. AWS deployment**         | ⏭️ **Next** | Not started. See §0.7, §10 and §11 row 8                                                             |
+| Phase                         | Status             | What exists                                                                                          |
+| ----------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------- |
+| 1. Planning                   | ✅ Done            | This document                                                                                        |
+| 2. Backend foundation         | ✅ Done            | Workspaces, Express 5, Prisma 7 + migrations, Docker Postgres, health checks, Vitest                 |
+| 3+4. Auth + frontend (merged) | ✅ Done            | Cookie JWT + rotating refresh sessions, CSRF, rate limits; React app, auth pages, landing, settings  |
+| 5A. Core backend (B1–B6)      | ✅ Done            | Storage layer, folders, uploads, file actions, trash + jobs, dashboard API                           |
+| 5B. Core frontend (U1–U6)     | ✅ Done            | My Files, uploads, selection/menus/move/rename, preview/download, Trash page, dashboard              |
+| 6A. Sharing & admin backend   | ✅ Done            | Share links (owner + public), admin users/stats. See §0.2b                                           |
+| 6B. Sharing & admin UI        | ✅ Done            | Share dialog, public `/s/:token` page, Shared page, Admin page. See §0.2b                            |
+| 7. Testing & optimisation     | ✅ Done            | IDOR sweep, quota concurrency, coverage, security review, EXPLAIN, frontend tidy-ups, OpenAPI. §0.2c |
+| **8. AWS deployment**         | 🚧 **In progress** | Terraform: S3, ECR, IAM, SES, VPC, RDS, ECS (API + migrations) applied. Next: ALB + CloudFront. §0.7 |
 
 Tests: end of Phase 5 **220 server + 143 client**; end of Phase 6 **271 + 187**; end of Phase 7 **337 + 211**,
 all passing; lint and Prettier clean; production build OK. Coverage (lines): server **96.9%**, client **93.3%**.
@@ -195,6 +195,21 @@ npm test                      # all tests (server tests use the test DB on 5433)
   folder can't be entered). `chmod` in the source stage instead. `--tmpfs` is root-owned: pass `uid=1000,gid=1000`.
 - Git Bash: `MSYS_NO_PATHCONV=1` (for docker `/app/...` paths) breaks Windows programs that get `/tmp/...` paths
   (openssl); use `cygpath -m` paths (`C:/...`), which both understand.
+- **ECR login on Windows:** `docker login` fails (`The stub received bad data`): the ECR token (~2.8 KB) is longer
+  than Credential Manager allows. Use the ECR credential helper via `credHelpers` (see `infra/README.md`). Docker
+  Desktop ships an old `docker-credential-ecr-login` first on PATH, so the user's copy is named `…-ecr-login-v13`.
+  Claude's shell may have an old PATH: prefix `PATH=/c/Tools/ecr-helper:$PATH`.
+- **buildx pushes an image INDEX by default** (image + provenance attestation as untagged children): the ECR scan
+  isn't on the tag and the untagged-images lifecycle rule could expire a child. Build with
+  `--provenance=false --sbom=false`. Deleting an index tag leaves its children behind (delete them by digest).
+- The official `node:*-slim` image lagged Debian security fixes (7 critical); the Dockerfile's `os` stage runs
+  `apt-get upgrade`, and release builds use `--no-cache-filter os`.
+- Under ARM64 emulation, `node -e` takes ~5 s to start, so Docker's 3 s HEALTHCHECK times out; the emulated smoke
+  run needs `--health-timeout 15s` (real Graviton: milliseconds; ECS uses 5 s).
+- RDS reports a parameter left at its default (`rds.force_ssl=1` on PG17) with apply method `pending-reboot`;
+  writing `immediate` in Terraform causes a permanent plan diff.
+- CloudWatch logs through the AWS CLI on Windows: `--output text` fails on Unicode (`charmap` codec); use
+  `--output json` with `PYTHONUTF8=1` and print with Node.
 
 ### 0.6 Known follow-ups and accepted risks
 
@@ -268,6 +283,15 @@ It's the main learning phase, so it goes in **small sub-steps, each explained an
 - Terraform setup (`infra/`, see `infra/README.md`):
   - `infra/bootstrap` created the state bucket `clouddrive-tfstate-<account-id>` (versioned, SSE-S3, Block Public Access, HTTPS-only, old versions expire after 30 days);
   - `infra/live` stores its state there with S3-native locking. Its bucket name lives in the gitignored `backend.hcl`.
+- Applied in `infra/live` (2026-12-08), each with `terraform test` guard rails: files bucket, ECR repositories,
+  API task role, SES sender identity, VPC + security groups, **RDS** (private, TLS forced, password write-only),
+  **ECS** (cluster, API service with 1 ARM64 task, migration task definition, least-privilege execution role, three
+  write-only SSM parameters). Running image `cd0d33d`; migrations applied by the one-off task; no secrets in state;
+  `plan` shows no drift.
+- **Hourly costs are now running** (RDS ~$0.021/h, API task + public IP ~$0.012/h, ~$27/month). Stop when idle:
+  `-var api_desired_count=0` and `aws rds stop-db-instance` (see `infra/README.md`).
+- Not verified yet (no ALB): `/api/health/ready` (DB + S3) from AWS and a real upload into the Fargate
+  `tmp-uploads` volume. The task is HEALTHY, the jobs ran against RDS, and the logs show no EACCES/EROFS.
 
 1. Inspect the workspace, then propose the Phase 8 step plan and **wait for approval**. Suggested order:
    1. **Dockerfile** (multi-stage, non-root, `npm ci --omit=dev`, healthcheck on `/api/health`) + local `docker run`.

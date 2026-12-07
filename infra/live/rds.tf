@@ -40,10 +40,13 @@ resource "aws_db_parameter_group" "postgres" {
   family      = "postgres17"
   description = "CloudDrive: TLS required"
 
+  # Already the default on PostgreSQL 17, written out so it can't be lost. AWS reports a
+  # parameter at its default with apply method "pending-reboot"; writing "immediate" here
+  # would show a change on every plan. (The parameter is dynamic: no reboot is needed.)
   parameter {
     name         = "rds.force_ssl"
     value        = "1"
-    apply_method = "immediate"
+    apply_method = "pending-reboot"
   }
 }
 
