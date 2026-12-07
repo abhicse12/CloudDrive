@@ -79,12 +79,29 @@ aws configure export-credentials --format powershell | Invoke-Expression
 Migrations run as a one-off task BEFORE the new API version starts. The images must be
 built for ARM64 (the tasks run on Graviton).
 
+ECR login goes through the [Amazon ECR credential helper](https://github.com/awslabs/amazon-ecr-credential-helper)
+(no `docker login`: the token is fetched from your AWS login on every push and never
+stored; on Windows, `docker login` fails anyway because the token is longer than
+Credential Manager allows). In `~/.docker/config.json`:
+`"credHelpers": { "<account-id>.dkr.ecr.ap-south-1.amazonaws.com": "ecr-login" }`
+(the suffix after `docker-credential-` of the helper's file name).
+
+Build flags:
+
+- `--provenance=false --sbom=false`: push ONE plain image. Otherwise buildx pushes an
+  image index with untagged children: the ECR scan is then not shown on the tag, and the
+  "expire untagged images" lifecycle rule could delete a child the tag depends on.
+- `--no-cache-filter os`: re-run the `apt-get upgrade` stage, so every release gets
+  the latest Debian security fixes instead of a cached layer.
+
 ```sh
 TAG=$(git rev-parse --short HEAD)          # commit first: the tag must match the code
 REGISTRY=<account-id>.dkr.ecr.ap-south-1.amazonaws.com
-aws ecr get-login-password | docker login --username AWS --password-stdin $REGISTRY
-docker buildx build --platform linux/arm64 -f server/Dockerfile                  -t $REGISTRY/clouddrive-api:$TAG     --push .
-docker buildx build --platform linux/arm64 -f server/Dockerfile --target migrate -t $REGISTRY/clouddrive-migrate:$TAG --push .
+BUILD=(docker buildx build --platform linux/arm64 --provenance=false --sbom=false --no-cache-filter os -f server/Dockerfile)
+"${BUILD[@]}"                  -t $REGISTRY/clouddrive-api:$TAG     --push .
+"${BUILD[@]}" --target migrate -t $REGISTRY/clouddrive-migrate:$TAG --push .
+# Scan result (basic scan: OS packages only; npm packages are covered by npm audit):
+aws ecr describe-image-scan-findings --repository-name clouddrive-api --image-id imageTag=$TAG --query imageScanFindings.findingSeverityCounts
 
 # First deploy only: create everything with the API stopped (the database is still empty).
 terraform -chdir=infra/live apply -var image_tag=$TAG -var api_desired_count=0

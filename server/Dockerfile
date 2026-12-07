@@ -7,6 +7,7 @@
 #   docker build -f server/Dockerfile --target migrate -t clouddrive-migrate .  # migrations
 #
 # Stages:
+#   os         the Node base image + current Debian security updates (all stages start here)
 #   build      all dependencies (incl. the Prisma CLI) + `prisma generate`
 #   prod-deps  production dependencies only (npm ci --omit=dev)
 #   certs      Amazon RDS CA certificates (checksum-pinned) for verified TLS to the database
@@ -15,10 +16,18 @@
 
 ARG NODE_VERSION=24.12.0
 
-# ─── base ────────────────────────────────────────────────────────────────────
+# ─── os ──────────────────────────────────────────────────────────────────────
 # Debian "slim" (glibc), not Alpine (musl): bcrypt ships prebuilt binaries for glibc,
 # so nothing has to be compiled during the build.
-FROM node:${NODE_VERSION}-bookworm-slim AS base
+# The official image is rebuilt only now and then, so it lags behind Debian's security
+# fixes (the ECR scan found 7 critical + 30 high CVEs in OS packages that already had
+# fixes). Install them here. Docker caches this layer: release builds pass
+# `--no-cache-filter os` to fetch the latest fixes (see infra/README.md).
+FROM node:${NODE_VERSION}-bookworm-slim AS os
+RUN apt-get update   && apt-get upgrade -y --no-install-recommends   && rm -rf /var/lib/apt/lists/*
+
+# ─── base ────────────────────────────────────────────────────────────────────
+FROM os AS base
 WORKDIR /app
 # Only the manifests first: Docker caches this layer, so `npm ci` reruns only when
 # dependencies change, not on every code change.
@@ -61,7 +70,7 @@ RUN npm ci --workspace server --include-workspace-root=false --omit=dev --omit=o
 # RDS servers present certificates from Amazon's own CAs, which Node doesn't trust by
 # default. The bundle is pinned by checksum: if AWS changes it, the build fails until the
 # new checksum is reviewed here. (Check with: curl -fsS <url> | sha256sum)
-FROM node:${NODE_VERSION}-bookworm-slim AS certs
+FROM os AS certs
 ADD --checksum=sha256:90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b   https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /certs/rds-global-bundle.pem
 COPY server/docker/extract-rds-ca.mjs /certs/
 # The migration engine reads only the first certificate of a file: give it just our root
@@ -73,7 +82,7 @@ RUN RDS_CA_NAME="$RDS_CA_NAME" node /certs/extract-rds-ca.mjs /certs/rds-global-
 
 # ─── migrate ─────────────────────────────────────────────────────────────────
 # Run once per deploy, BEFORE the new API version starts (ECS one-off task in AWS).
-FROM node:${NODE_VERSION}-bookworm-slim AS migrate
+FROM os AS migrate
 # The migration engine looks for OpenSSL on the system (slim images don't have the CLI).
 RUN apt-get update && apt-get install -y --no-install-recommends openssl   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
@@ -90,7 +99,7 @@ WORKDIR /app/server
 CMD ["node", "/app/node_modules/prisma/build/index.js", "migrate", "deploy"]
 
 # ─── runtime (default target) ────────────────────────────────────────────────
-FROM node:${NODE_VERSION}-bookworm-slim AS runtime
+FROM os AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 # Code and dependencies stay owned by root and are read-only for the app user, so a
