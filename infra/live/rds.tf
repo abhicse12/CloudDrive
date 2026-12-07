@@ -5,16 +5,21 @@
 # The password never touches Terraform state or plans:
 #   - it's an EPHEMERAL value (generated during apply, kept only in memory);
 #   - RDS receives it through a WRITE-ONLY argument (password_wo);
-#   - the app's DATABASE_URL goes to SSM Parameter Store, also write-only (value_wo).
-# Both are written only when db_password_version changes. To rotate the password, bump
-# the version and apply (then restart the tasks so they read the new URL).
+#   - the two connection URLs (API and migrations) go to SSM Parameter Store, also
+#     write-only (value_wo).
+# All three are written only when db_password_version changes, in ONE apply (an ephemeral
+# value is generated once per apply). To rotate the password, bump the version and apply,
+# then restart the tasks so they read the new URLs. Never recreate just one parameter on
+# its own: it would get a fresh password that the database doesn't know.
 
 locals {
   db_name             = "clouddrive"
   db_username         = "clouddrive"
   db_password_version = 1
-  # Inside the API image (ECS step): the RDS certificate bundle, so TLS verifies the server.
-  rds_ca_bundle_path = "/app/certs/rds-global-bundle.pem"
+  # Certificates baked into the images (server/Dockerfile, "certs" stage), so TLS verifies
+  # the server. The two clients need different URL formats (proven in server/docker/tls-test.sh):
+  rds_ca_bundle_path = "/app/certs/rds-global-bundle.pem" # API (pg): whole bundle, verify-full
+  rds_root_ca_path   = "/app/certs/rds-root-ca.pem"       # migrations: first cert only, sslaccept=strict
 }
 
 ephemeral "random_password" "db" {
@@ -86,11 +91,11 @@ resource "aws_db_instance" "main" {
   apply_immediately = false
 }
 
-# The API and the migration task read DATABASE_URL from here (ECS injects it at start).
+# The API reads DATABASE_URL from here (ECS injects it at start).
 # SecureString with the AWS-managed aws/ssm key; standard parameters are free.
 resource "aws_ssm_parameter" "database_url" {
   name        = "/clouddrive/${var.environment}/database-url"
-  description = "DATABASE_URL for the API and migrations (TLS, server certificate verified)"
+  description = "DATABASE_URL for the API (TLS, server certificate and hostname verified)"
   type        = "SecureString"
 
   value_wo = format(
@@ -101,6 +106,27 @@ resource "aws_ssm_parameter" "database_url" {
     aws_db_instance.main.port,
     local.db_name,
     local.rds_ca_bundle_path,
+  )
+  value_wo_version = local.db_password_version
+}
+
+# The migration task's DATABASE_URL. Prisma's migration engine silently IGNORES
+# sslmode=verify-full / sslrootcert (it would connect to ANY server, unverified); this
+# format is the one it actually verifies with: server certificate against our root CA,
+# plus the hostname.
+resource "aws_ssm_parameter" "migrate_database_url" {
+  name        = "/clouddrive/${var.environment}/migrate-database-url"
+  description = "DATABASE_URL for prisma migrate deploy (TLS, verified with the region's root CA)"
+  type        = "SecureString"
+
+  value_wo = format(
+    "postgresql://%s:%s@%s:%d/%s?sslmode=require&sslcert=%s&sslaccept=strict",
+    local.db_username,
+    ephemeral.random_password.db.result,
+    aws_db_instance.main.address,
+    aws_db_instance.main.port,
+    local.db_name,
+    local.rds_root_ca_path,
   )
   value_wo_version = local.db_password_version
 }

@@ -5,6 +5,7 @@
 
 variables {
   ses_sender_email = "test@example.com"
+  image_tag        = "0123abc"
 }
 
 run "database_guard_rails" {
@@ -43,5 +44,14 @@ run "database_guard_rails" {
   assert {
     condition     = one([for p in aws_db_parameter_group.postgres.parameter : p.value if p.name == "rds.force_ssl"]) == "1"
     error_message = "The database must refuse connections without TLS (rds.force_ssl = 1)."
+  }
+
+  assert {
+    condition = (
+      aws_ssm_parameter.migrate_database_url.type == "SecureString" &&
+      aws_ssm_parameter.migrate_database_url.value_wo_version == aws_db_instance.main.password_wo_version &&
+      aws_ssm_parameter.database_url.value_wo_version == aws_db_instance.main.password_wo_version
+    )
+    error_message = "Both URL parameters are write-only SecureStrings with the SAME version as the password (all three must be written in one apply)."
   }
 }

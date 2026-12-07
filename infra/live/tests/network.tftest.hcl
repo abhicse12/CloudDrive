@@ -4,6 +4,7 @@
 
 variables {
   ses_sender_email = "test@example.com"
+  image_tag        = "0123abc"
 }
 
 run "network_guard_rails" {
