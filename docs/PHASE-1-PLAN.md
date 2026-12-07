@@ -288,6 +288,10 @@ It's the main learning phase, so it goes in **small sub-steps, each explained an
   **ECS** (cluster, API service with 1 ARM64 task, migration task definition, least-privilege execution role, three
   write-only SSM parameters). Running image `cd0d33d`; migrations applied by the one-off task; no secrets in state;
   `plan` shows no drift.
+- **Step 9a (written, NOT applied):** internal ALB + CloudFront (VPC origin, free HTTPS on `*.cloudfront.net`)
+  - private SPA bucket; `TRUST_PROXY=2`; production origin = the CloudFront URL only; CSP report-only (enforce
+    after the end-to-end check). Next: 9b apply → 9c upload the React build → 9d end-to-end in the browser
+    (incl. `/ready`, an upload into `tmp-uploads`, client IP in rate limits) → enforce CSP.
 - **Hourly costs are now running** (RDS ~$0.021/h, API task + public IP ~$0.012/h, ~$27/month). Stop when idle:
   `-var api_desired_count=0` and `aws rds stop-db-instance` (see `infra/README.md`).
 - Not verified yet (no ALB): `/api/health/ready` (DB + S3) from AWS and a real upload into the Fargate

@@ -4,12 +4,6 @@ variable "region" {
   default     = "ap-south-1"
 }
 
-variable "app_origins" {
-  description = "Browser origins of the web app, allowed to fetch() files from the bucket (CORS). The CloudFront domain is added in the CloudFront step."
-  type        = list(string)
-  default     = ["http://localhost:5173"]
-}
-
 variable "ses_sender_email" {
   description = "Verified SES sender address (EMAIL_FROM). Set it in the gitignored terraform.tfvars."
   type        = string

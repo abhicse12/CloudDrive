@@ -20,13 +20,19 @@ locals {
   # Plain settings for the API. Secrets are NOT here: they come from SSM (`secrets` below),
   # so they never appear in the task definition, the console or the plan.
   api_environment = {
-    NODE_ENV       = "production"
-    PORT           = "4000"
-    LOG_LEVEL      = "info"
-    TRUST_PROXY    = "1" # the ALB (next step) is the one proxy in front of the API
-    COOKIE_SECURE  = "true"
-    APP_URL        = var.app_origins[0]
-    CORS_ORIGINS   = join(",", var.app_origins)
+    NODE_ENV  = "production"
+    PORT      = "4000"
+    LOG_LEVEL = "info"
+    # Two proxies in front of the API: CloudFront, then the ALB. Each appends the address
+    # it received the request from to X-Forwarded-For, so the client's real IP (which the
+    # rate limits use) is the 2nd entry from the right. Anything further left was sent by
+    # the client itself and is ignored.
+    TRUST_PROXY   = "2"
+    COOKIE_SECURE = "true"
+    # The only origin of the app (no localhost in production): links in emails, CORS and
+    # the CSRF origin check all use it.
+    APP_URL        = local.app_url
+    CORS_ORIGINS   = local.app_url
     STORAGE_DRIVER = "s3"
     S3_BUCKET      = aws_s3_bucket.files.bucket
     AWS_REGION     = var.region
@@ -164,12 +170,23 @@ resource "aws_ecs_service" "api" {
 
   # Public subnet + public IP instead of a NAT Gateway (see network.tf). The public IP is
   # only for OUTBOUND calls (ECR, S3, SES, SSM, Logs): the app security group admits
-  # inbound traffic only from the ALB.
+  # inbound traffic only from the ALB (which itself admits only CloudFront).
   network_configuration {
     subnets          = [for s in aws_subnet.public : s.id]
     security_groups  = [aws_security_group.app.id]
     assign_public_ip = true
   }
+
+  # Tasks register with the ALB's target group; the ALB sends them traffic once its own
+  # health check passes.
+  load_balancer {
+    target_group_arn = aws_lb_target_group.api.arn
+    container_name   = "api"
+    container_port   = 4000
+  }
+
+  # Time a new task gets to start before failed ALB health checks count against it.
+  health_check_grace_period_seconds = 60
 
   # Rolling deploy: start the new task, wait until it's healthy, then stop the old one.
   deployment_minimum_healthy_percent = 100
@@ -190,8 +207,9 @@ resource "aws_ecs_service" "api" {
   # broken deploy shows up as a failed apply.
   wait_for_steady_state = true
 
-  # The permissions must exist before ECS tries to pull the image.
-  depends_on = [aws_iam_role_policy.ecs_execution]
+  # The permissions must exist before ECS tries to pull the image, and the target group
+  # must belong to a load balancer (through the listener) before a service can use it.
+  depends_on = [aws_iam_role_policy.ecs_execution, aws_lb_listener.http]
 }
 
 # ─── migrations ──────────────────────────────────────────────────────────────

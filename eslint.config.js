@@ -52,6 +52,17 @@ export default defineConfig([
     rules: { 'no-console': 'off' },
   },
 
+  // CloudFront Functions: plain scripts (not modules) whose `handler` CloudFront calls.
+  {
+    files: ['infra/live/functions/**/*.js'],
+    languageOptions: { sourceType: 'script' },
+    rules: { 'no-unused-vars': ['error', { varsIgnorePattern: '^handler$' }] },
+  },
+  {
+    files: ['infra/live/functions/**/*.mjs'],
+    languageOptions: { globals: globals.node },
+  },
+
   // Browser code: the React app
   {
     files: ['client/src/**/*.{js,jsx}'],

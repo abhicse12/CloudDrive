@@ -29,7 +29,7 @@ In PowerShell, write `backend.hcl` with `| Out-File -Encoding ascii infra/live/b
 
 | File                 | Resources                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Cost                                                                                                           |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `storage.tf`         | files bucket `clouddrive-files-dev-<account-id>`: private, SSE-S3, HTTPS only, CORS for `app_origins`, no versioning                                                                                                                                                                                                                                                                                                                                      | ~$0.025/GB-month + requests                                                                                    |
+| `storage.tf`         | files bucket `clouddrive-files-dev-<account-id>`: private, SSE-S3, HTTPS only, CORS for the CloudFront URL only, no versioning                                                                                                                                                                                                                                                                                                                            | ~$0.025/GB-month + requests                                                                                    |
 | `ecr.tf`             | repositories `clouddrive-api`, `clouddrive-migrate`: immutable tags, scan on push, keep the 10 newest images                                                                                                                                                                                                                                                                                                                                              | ~$0.10/GB-month of images                                                                                      |
 | `iam.tf`             | role `clouddrive-dev-api-task` (ECS tasks of this account only): Get/Put/Delete under `users/*`, ListBucket on the bucket, `ses:SendEmail` from the verified sender only                                                                                                                                                                                                                                                                                  | free                                                                                                           |
 | `ses.tf`             | SES email identity for `ses_sender_email` (set in the gitignored `terraform.tfvars`); the account stays in the SES sandbox                                                                                                                                                                                                                                                                                                                                | $0.10 per 1000 emails                                                                                          |
@@ -37,8 +37,11 @@ In PowerShell, write `backend.hcl` with `| Out-File -Encoding ascii infra/live/b
 | `security_groups.tf` | `alb` → `app` (4000) → `db` (5432), each allowed only from the previous group; `app` may call HTTPS anywhere. No NAT Gateway (~$40/month): tasks run in public subnets, reachable only through the ALB                                                                                                                                                                                                                                                    | free                                                                                                           |
 | `rds.tf`             | PostgreSQL 17 `db.t4g.micro`, single-AZ, 20 GB gp3, encrypted, private subnets only, TLS enforced, deletion protection on, no final snapshot. Password: ephemeral + write-only (never in state). Two SSM SecureStrings: `/clouddrive/dev/database-url` (API, `verify-full`) and `/clouddrive/dev/migrate-database-url` (migrations, `sslaccept=strict`)                                                                                                   | **$0.021/hour (~$15.33/month) while running** + $2.62/month storage (also when stopped); SSM free              |
 | `ecs.tf`             | ECS cluster (Container Insights off); log group `/ecs/clouddrive-dev` (7 days); JWT secret (ephemeral + write-only, SSM `/clouddrive/dev/jwt-access-secret`); task definitions `api` and `migrate` (ARM64, 0.25 vCPU / 0.5 GB, read-only root, non-root, no capabilities); service `clouddrive-dev-api` (public IP, app security group, rollback on failed deploys). `iam.tf`: execution role limited to our repositories, log group and three parameters | **~$0.0073/hour per API task (~$5.30/month) + $0.005/hour public IPv4 (~$3.65/month)**; logs $0.67/GB ingested |
+| `alb.tf`             | **internal** ALB in the private subnets (no public IP), HTTP :80 only from CloudFront's VPC-origin security group; target group (task IPs, :4000, health `/api/health`); no access logs (share tokens)                                                                                                                                                                                                                                                    | **$0.0239/hour (~$17.45/month)** + $0.008 per LCU-hour (tiny)                                                  |
+| `cloudfront.tf`      | distribution `https://<id>.cloudfront.net`: `/api/*` → ALB via VPC origin (no cache, all viewer headers except Host), `/*` and `/s/*` → app bucket via OAC; SPA routing function; security headers (HSTS, nosniff, DENY, Referrer-Policy; `no-referrer` on `/s/*`), CSP **report-only**; no access logs                                                                                                                                                   | always-free tier: 1 TB, 10M requests, 2M function calls per month                                              |
+| `spa.tf`             | private bucket `clouddrive-spa-dev-<account-id>` for `client/dist`, readable only by our distribution                                                                                                                                                                                                                                                                                                                                                     | ~$0 (a few MB)                                                                                                 |
 
-**`rds.tf` and `ecs.tf` have hourly costs** (~$27/month together). When not in use: stop the API with `-var api_desired_count=0` and the database with `aws rds stop-db-instance --db-instance-identifier clouddrive-dev` (AWS starts it again after 7 days). `force_destroy` (bucket) and `force_delete` (ECR) are on for this dev
+**`rds.tf`, `ecs.tf` and `alb.tf` have hourly costs** (~$45/month together). When not in use: stop the API with `-var api_desired_count=0` and the database with `aws rds stop-db-instance --db-instance-identifier clouddrive-dev` (AWS starts it again after 7 days). `force_destroy` (bucket) and `force_delete` (ECR) are on for this dev
 stack, so `destroy` also deletes stored files and images.
 
 Every plan/apply needs `-var image_tag=<git SHA>`: the image both task definitions run
@@ -118,6 +121,29 @@ aws ecs describe-tasks --cluster clouddrive-dev --tasks <task-arn> --query 'task
 terraform -chdir=infra/live apply -var image_tag=$TAG
 ```
 
+### The web app (React build → SPA bucket)
+
+```sh
+npm run build                                   # client/dist
+SPA=$(terraform -chdir=infra/live output -raw spa_bucket)
+CF=$(terraform -chdir=infra/live output -raw cloudfront_distribution_id)
+# 1. Hashed files first, cached for a year. No --delete: a browser still holding the
+#    previous index.html may ask for the previous files for a while.
+aws s3 sync client/dist/assets s3://$SPA/assets --cache-control "public, max-age=31536000, immutable"
+# 2. Then index.html & co., revalidated on every visit (excluded paths are never deleted).
+aws s3 sync client/dist s3://$SPA --exclude "assets/*" --cache-control "no-cache" --delete
+# 3. Drop CloudFront's copy of index.html (first 1000 paths/month are free).
+aws cloudfront create-invalidation --distribution-id $CF --paths "/index.html" "/"
+```
+
+Production has ONE origin, the CloudFront URL (`terraform output app_url`): it is
+`APP_URL`, `CORS_ORIGINS` and the files bucket's CORS origin. `localhost` is not allowed.
+
+Security headers: the CSP is **report-only** for now (violations show in the browser
+console, nothing is blocked). After a clean end-to-end check, switch it to an enforced
+`content_security_policy` in `cloudfront.tf`. The inline theme script in
+`client/index.html` is allowed by its SHA-256 hash, computed by Terraform from that file.
+
 ## Delete everything (teardown)
 
 Order matters: the stack first, its state bucket last.
@@ -130,6 +156,10 @@ terraform -chdir=infra/live apply -var image_tag=<current SHA>
 terraform -chdir=infra/live destroy -var image_tag=0000000   # any SHA: nothing is pulled
 terraform -chdir=infra/bootstrap destroy    # also removes every old state version
 ```
+
+`destroy` waits for CloudFront to disable and delete the distribution (several minutes).
+CloudFront also removes the `CloudFront-VPCOrigins-Service-SG` group it created in the VPC;
+if deleting the VPC fails with `DependencyViolation`, wait a few minutes and run destroy again.
 
 Then check that nothing is left: AWS console → Resource Groups → Tag Editor →
 all regions, tag `Project = clouddrive` → should be empty.

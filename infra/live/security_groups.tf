@@ -2,11 +2,12 @@
 # instead of IP addresses ("the database accepts 5432 only from the app"), so they keep
 # working when tasks get new IPs.
 #
-#   internet ──(ALB step)──▶ alb ──4000──▶ app ──5432──▶ db
+#   CloudFront ──(VPC origin, 80)──▶ alb ──4000──▶ app ──5432──▶ db
 #                                           └──443──▶ AWS APIs (ECR, S3, SES, SSM, Logs)
 #
 # Terraform removes the default "allow all outbound" rule from groups it creates, so a
-# group only has the rules written here.
+# group only has the rules written here. The ALB's one inbound rule (from CloudFront's
+# VPC-origin security group) is in alb.tf.
 
 resource "aws_security_group" "alb" {
   name        = "clouddrive-${var.environment}-alb"

@@ -77,14 +77,15 @@ resource "aws_s3_bucket_policy" "files" {
   depends_on = [aws_s3_bucket_public_access_block.files]
 }
 
-# The text preview fetch()es a signed URL with a Range header from the app's origin.
+# The text preview fetch()es a signed URL with a Range header from the app's origin
+# (the CloudFront URL only: no localhost in production).
 # <img>, <video> and downloads don't need CORS; only fetch() does.
 resource "aws_s3_bucket_cors_configuration" "files" {
   bucket = aws_s3_bucket.files.id
 
   cors_rule {
     allowed_methods = ["GET", "HEAD"]
-    allowed_origins = var.app_origins
+    allowed_origins = [local.app_url]
     allowed_headers = ["Range"]
     expose_headers  = ["Content-Range", "Content-Length", "Content-Type", "Content-Disposition"]
     max_age_seconds = 3600

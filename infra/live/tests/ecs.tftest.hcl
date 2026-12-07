@@ -57,6 +57,16 @@ override_resource {
   values          = { arn = "arn:aws:ssm:ap-south-1:111111111111:parameter/test/jwt-access-secret" }
 }
 
+# The app URL comes from the distribution's domain, unknown in a plan from empty state.
+override_resource {
+  override_during = plan
+  target          = aws_cloudfront_distribution.main
+  values = {
+    arn         = "arn:aws:cloudfront::111111111111:distribution/ETEST"
+    domain_name = "dtest.cloudfront.net"
+  }
+}
+
 run "ecs_guard_rails" {
   command = plan
 
@@ -132,9 +142,9 @@ run "ecs_guard_rails" {
     condition = (
       { for e in one(jsondecode(aws_ecs_task_definition.api.container_definitions)).environment : e.name => e.value
       if contains(["NODE_ENV", "COOKIE_SECURE", "STORAGE_DRIVER", "EMAIL_PROVIDER", "TRUST_PROXY"], e.name) } ==
-      { NODE_ENV = "production", COOKIE_SECURE = "true", STORAGE_DRIVER = "s3", EMAIL_PROVIDER = "ses", TRUST_PROXY = "1" }
+      { NODE_ENV = "production", COOKIE_SECURE = "true", STORAGE_DRIVER = "s3", EMAIL_PROVIDER = "ses", TRUST_PROXY = "2" }
     )
-    error_message = "The API runs with production settings: S3, SES, secure cookies, one trusted proxy."
+    error_message = "The API runs with production settings: S3, SES, secure cookies, two trusted proxies (CloudFront + ALB)."
   }
 
   # ─── permissions ───

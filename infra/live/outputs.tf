@@ -31,3 +31,18 @@ output "migrate_task" {
     security_group  = aws_security_group.app.id
   }
 }
+
+output "app_url" {
+  description = "The app's public URL (CloudFront)."
+  value       = local.app_url
+}
+
+output "spa_bucket" {
+  description = "Bucket for the React build (aws s3 sync client/dist ...)."
+  value       = aws_s3_bucket.spa.bucket
+}
+
+output "cloudfront_distribution_id" {
+  description = "For cache invalidations after a new React build."
+  value       = aws_cloudfront_distribution.main.id
+}
