@@ -38,7 +38,7 @@ In PowerShell, write `backend.hcl` with `| Out-File -Encoding ascii infra/live/b
 | `rds.tf`             | PostgreSQL 17 `db.t4g.micro`, single-AZ, 20 GB gp3, encrypted, private subnets only, TLS enforced, deletion protection on, no final snapshot. Password: ephemeral + write-only (never in state). Two SSM SecureStrings: `/clouddrive/dev/database-url` (API, `verify-full`) and `/clouddrive/dev/migrate-database-url` (migrations, `sslaccept=strict`)                                                                                                   | **$0.021/hour (~$15.33/month) while running** + $2.62/month storage (also when stopped); SSM free              |
 | `ecs.tf`             | ECS cluster (Container Insights off); log group `/ecs/clouddrive-dev` (7 days); JWT secret (ephemeral + write-only, SSM `/clouddrive/dev/jwt-access-secret`); task definitions `api` and `migrate` (ARM64, 0.25 vCPU / 0.5 GB, read-only root, non-root, no capabilities); service `clouddrive-dev-api` (public IP, app security group, rollback on failed deploys). `iam.tf`: execution role limited to our repositories, log group and three parameters | **~$0.0073/hour per API task (~$5.30/month) + $0.005/hour public IPv4 (~$3.65/month)**; logs $0.67/GB ingested |
 | `alb.tf`             | **internal** ALB in the private subnets (no public IP), HTTP :80 only from CloudFront's VPC-origin security group; target group (task IPs, :4000, health `/api/health`); no access logs (share tokens)                                                                                                                                                                                                                                                    | **$0.0239/hour (~$17.45/month)** + $0.008 per LCU-hour (tiny)                                                  |
-| `cloudfront.tf`      | distribution `https://<id>.cloudfront.net`: `/api/*` → ALB via VPC origin (no cache, all viewer headers except Host), `/*` and `/s/*` → app bucket via OAC; SPA routing function; security headers (HSTS, nosniff, DENY, Referrer-Policy; `no-referrer` on `/s/*`), CSP **report-only**; no access logs                                                                                                                                                   | always-free tier: 1 TB, 10M requests, 2M function calls per month                                              |
+| `cloudfront.tf`      | distribution `https://<id>.cloudfront.net`: `/api/*` → ALB via VPC origin (no cache, all viewer headers except Host), `/*` and `/s/*` → app bucket via OAC; SPA routing function; security headers (HSTS, nosniff, DENY, Referrer-Policy; `no-referrer` on `/s/*`), CSP **enforced**; no access logs                                                                                                                                                      | always-free tier: 1 TB, 10M requests, 2M function calls per month                                              |
 | `spa.tf`             | private bucket `clouddrive-spa-dev-<account-id>` for `client/dist`, readable only by our distribution                                                                                                                                                                                                                                                                                                                                                     | ~$0 (a few MB)                                                                                                 |
 
 **`rds.tf`, `ecs.tf` and `alb.tf` have hourly costs** (~$45/month together). When not in use: stop the API with `-var api_desired_count=0` and the database with `aws rds stop-db-instance --db-instance-identifier clouddrive-dev` (AWS starts it again after 7 days). `force_destroy` (bucket) and `force_delete` (ECR) are on for this dev
@@ -136,13 +136,19 @@ aws s3 sync client/dist s3://$SPA --exclude "assets/*" --cache-control "no-cache
 aws cloudfront create-invalidation --distribution-id $CF --paths "/index.html" "/"
 ```
 
+New AWS accounts may not create CloudFront distributions until AWS Support verifies the
+account (`403 AccessDenied: Your account must be verified…`): open a free "Account and
+billing" case with the error text, then re-plan and apply.
+
 Production has ONE origin, the CloudFront URL (`terraform output app_url`): it is
 `APP_URL`, `CORS_ORIGINS` and the files bucket's CORS origin. `localhost` is not allowed.
 
-Security headers: the CSP is **report-only** for now (violations show in the browser
-console, nothing is blocked). After a clean end-to-end check, switch it to an enforced
-`content_security_policy` in `cloudfront.tf`. The inline theme script in
-`client/index.html` is allowed by its SHA-256 hash, computed by Terraform from that file.
+Security headers: the CSP is **enforced** (`content_security_policy` in `cloudfront.tf`;
+it ran report-only first and the browser check was clean). A violation now BLOCKS the
+resource, so after changing `client/index.html`, previews or adding third-party code,
+check the browser console. No `'unsafe-eval'`: Zod runs jitless (`client/src/zodConfig.js`).
+The inline theme script in `client/index.html` is allowed by its SHA-256 hash, computed by
+Terraform from that file: re-apply after editing that script, BEFORE uploading the build.
 
 ## Delete everything (teardown)
 

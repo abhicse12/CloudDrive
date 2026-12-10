@@ -38,10 +38,11 @@ This section is the hand-off. A new session should read it first, then `README.m
 | 6A. Sharing & admin backend   | ✅ Done            | Share links (owner + public), admin users/stats. See §0.2b                                           |
 | 6B. Sharing & admin UI        | ✅ Done            | Share dialog, public `/s/:token` page, Shared page, Admin page. See §0.2b                            |
 | 7. Testing & optimisation     | ✅ Done            | IDOR sweep, quota concurrency, coverage, security review, EXPLAIN, frontend tidy-ups, OpenAPI. §0.2c |
-| **8. AWS deployment**         | 🚧 **In progress** | Terraform: S3, ECR, IAM, SES, VPC, RDS, ECS (API + migrations) applied. Next: ALB + CloudFront. §0.7 |
+| **8. AWS deployment**         | 🚧 **In progress** | **Live** on CloudFront: S3, ECR, IAM, SES, VPC, RDS, ECS, internal ALB, CSP enforced. Next: §0.7     |
 
 Tests: end of Phase 5 **220 server + 143 client**; end of Phase 6 **271 + 187**; end of Phase 7 **337 + 211**,
 all passing; lint and Prettier clean; production build OK. Coverage (lines): server **96.9%**, client **93.3%**.
+Phase 8 so far: client **213** (+ Zod/CSP test), 6 `terraform test` files, 3 CloudFront Function tests, Docker smoke test.
 
 ### 0.2 Phase 5 steps and commits
 
@@ -192,7 +193,8 @@ npm test                      # all tests (server tests use the test DB on 5433)
 - Prisma downloads the migration engine for the OpenSSL it finds at install time: install `openssl` in the build
   stage too, or it fetches another engine at migration time (fails with a read-only filesystem).
 - Docker: `ADD <url>` creates files with mode 0600; `COPY --chmod` also applies to a folder it creates (a 0444
-  folder can't be entered). `chmod` in the source stage instead. `--tmpfs` is root-owned: pass `uid=1000,gid=1000`.
+  folder can't be entered). `chmod` in the source stage instead. `--tmpfs` is root-owned (pass `uid=1000,gid=1000`),
+  but don't use that to mimic Fargate: it hid the EACCES below. The smoke test uses anonymous volumes instead.
 - Git Bash: `MSYS_NO_PATHCONV=1` (for docker `/app/...` paths) breaks Windows programs that get `/tmp/...` paths
   (openssl); use `cygpath -m` paths (`C:/...`), which both understand.
 - **ECR login on Windows:** `docker login` fails (`The stub received bad data`): the ECR token (~2.8 KB) is longer
@@ -210,6 +212,20 @@ npm test                      # all tests (server tests use the test DB on 5433)
   writing `immediate` in Terraform causes a permanent plan diff.
 - CloudWatch logs through the AWS CLI on Windows: `--output text` fails on Unicode (`charmap` codec); use
   `--output json` with `PYTHONUTF8=1` and print with Node.
+- **Fargate volumes are EMPTY and root-owned (755)**, hiding the image's folder at that path: uploads failed with
+  EACCES in `tmp-uploads` although the image `chown`s it to `node`. Declaring the path as a Dockerfile `VOLUME`
+  makes Fargate copy the image's folder (owner + mode) into the volume. Every ECS `containerPath` must be a
+  `VOLUME`; the smoke test checks it.
+- **New AWS accounts can't create CloudFront distributions** until AWS Support verifies the account (403
+  `Your account must be verified…`, only at apply time; plan and tests can't see it). The apply stops half-way;
+  the rest is created by a fresh plan after verification.
+- **Zod 4 and CSP:** Zod probes for eval with `Function('')` and JIT-compiles object schemas with `new Function`;
+  without `'unsafe-eval'` the browser reports a violation. `z.config({ jitless: true })` in `client/src/zodConfig.js`,
+  imported FIRST in `main.jsx` (test: `zodConfig.test.js`). The bundle must hold one Zod copy (one global config).
+- Git Bash rewrites AWS CLI arguments that start with `/` into Windows paths (log group `/ecs/...`, invalidation
+  paths `/index.html`): prefix those commands with `MSYS_NO_PATHCONV=1`.
+- `TRUST_PROXY` counts proxies: CloudFront + ALB = `2`. App logs don't record client IPs (only the `sessions`
+  table does), so checking it needs a database query.
 
 ### 0.6 Known follow-ups and accepted risks
 
@@ -242,9 +258,11 @@ Still open:
 - The client-side quota pre-check can be slightly pessimistic near the limit (the server is authoritative).
 - `publicShareLimiter` / `publicDownloadLimiter` (like every other limiter) use an in-memory store: with several
   API servers each counts separately. They need a shared store (Redis / ElastiCache) in Phase 8.
-- Phase 8: ALB and CloudFront **access logs record full URLs**, so share tokens in `/s/<token>` and
-  `/api/public/shares/<token>` would be written there. `redactUrl` only covers the app's own logs. Options then:
+- ALB and CloudFront **access logs record full URLs**, so share tokens in `/s/<token>` and
+  `/api/public/shares/<token>` would be written there. Both are OFF (Step 9). If they are ever turned on:
   restrict and expire those log buckets, or strip the path/query in a CloudFront log configuration.
+- **Not verified yet:** that rate limits see the real client IP with `TRUST_PROXY=2` (IPs are only in the
+  `sessions` table in the private RDS). Check with a read-only query (e.g. a one-off task) when convenient.
 - Phase 8, S3 driver: pre-signed S3 responses **can't carry our file CSP or `nosniff`** (the local
   `/api/storage` route sends both). Still safe because only safe types are inline, with a safe Content-Type, from a
   different origin with no cookies. To get the headers back, serve files through CloudFront with a response-headers
@@ -288,14 +306,22 @@ It's the main learning phase, so it goes in **small sub-steps, each explained an
   **ECS** (cluster, API service with 1 ARM64 task, migration task definition, least-privilege execution role, three
   write-only SSM parameters). Running image `cd0d33d`; migrations applied by the one-off task; no secrets in state;
   `plan` shows no drift.
-- **Step 9a (written, NOT applied):** internal ALB + CloudFront (VPC origin, free HTTPS on `*.cloudfront.net`)
-  - private SPA bucket; `TRUST_PROXY=2`; production origin = the CloudFront URL only; CSP report-only (enforce
-    after the end-to-end check). Next: 9b apply → 9c upload the React build → 9d end-to-end in the browser
-    (incl. `/ready`, an upload into `tmp-uploads`, client IP in rate limits) → enforce CSP.
-- **Hourly costs are now running** (RDS ~$0.021/h, API task + public IP ~$0.012/h, ~$27/month). Stop when idle:
-  `-var api_desired_count=0` and `aws rds stop-db-instance` (see `infra/README.md`).
-- Not verified yet (no ALB): `/api/health/ready` (DB + S3) from AWS and a real upload into the Fargate
-  `tmp-uploads` volume. The task is HEALTHY, the jobs ran against RDS, and the logs show no EACCES/EROFS.
+- **Step 9 (applied 2026-12-10): LIVE at `https://d1hny9mjg573c.cloudfront.net`** (`terraform output app_url`).
+  Internal ALB reached only through a CloudFront VPC origin; private SPA bucket via OAC; SPA routing function;
+  `TRUST_PROXY=2`; the CloudFront URL is the only production origin. CloudFront first needed AWS Support's
+  account verification (§0.5). Fixes found by the end-to-end check: uploads hit EACCES on Fargate (`d497167`,
+  Dockerfile `VOLUME`), and Zod's eval probe triggered a CSP report (`a95270b`, jitless). CSP then switched from
+  report-only to **enforced**. Running image `d497167` (task definition `clouddrive-dev-api:3`); `cd0d33d` stays
+  in ECR as a rollback image.
+- Browser end-to-end check passed (user, 2026-12-10, incognito): register/login, upload, preview, download,
+  rename, delete/restore, share link, theme reload, no CSP violations. `curl`: `/api/health/ready` 200 (DB + S3),
+  security headers on every page, `http` `/api/*` → 403, direct S3 → 403, assets `immutable`.
+- **Hourly costs are running** (RDS ~$0.021/h, API task + public IP ~$0.012/h, ALB ~$0.024/h: ~$45/month).
+  Stop when idle: `-var api_desired_count=0` and `aws rds stop-db-instance`; the ALB can't be stopped, only
+  removed (see `infra/README.md`).
+- **Next (each a small approved sub-step):** check the client IP in `sessions` (§0.6); background jobs as one
+  EventBridge-scheduled task + CloudWatch alarms; CI/CD with GitHub OIDC (no access keys); custom domain (ACM,
+  HTTPS on the ALB hop, TLS 1.2 minimum); a teardown drill; the `cross-spawn` chore (mid-December 2026).
 
 1. Inspect the workspace, then propose the Phase 8 step plan and **wait for approval**. Suggested order:
    1. **Dockerfile** (multi-stage, non-root, `npm ci --omit=dev`, healthcheck on `/api/health`) + local `docker run`.
@@ -308,14 +334,14 @@ It's the main learning phase, so it goes in **small sub-steps, each explained an
       CloudFront (`/` → SPA bucket, `/api/*` → ALB) + ACM + Route 53 → CloudWatch logs/alarms → Secrets Manager.
    5. **CI/CD** (GitHub Actions): lint, both test suites with a Postgres service, build, push image, deploy.
 2. Production settings the code already enforces or expects: `NODE_ENV=production`, `COOKIE_SECURE=true` (enables
-   the `__Host-` CSRF cookie), `BCRYPT_ROUNDS>=12`, `EMAIL_PROVIDER` not `console`, `TRUST_PROXY=1` behind the ALB
+   the `__Host-` CSRF cookie), `BCRYPT_ROUNDS>=12`, `EMAIL_PROVIDER` not `console`, `TRUST_PROXY=2` behind CloudFront + ALB
    (rate limits use the client IP), `CORS_ORIGINS` and `APP_URL` = the real domain.
 3. Phase 8 items from §0.6: a **shared rate-limit store** (ElastiCache/Redis) once there is more than one task;
    **background jobs** as one scheduled task (EventBridge → ECS task or Lambda), `JOBS_ENABLED=false` on the web
    tasks; **ALB/CloudFront access logs** contain share tokens (restrict + expire those buckets, or strip paths);
    run **migrations** as a one-off task with `prisma migrate deploy` (no `.env` file exists there);
    re-run **`server/perf/run.sh`** against an RDS copy (never production data) and compare with `docs/PERFORMANCE.md`;
-   consider a CloudFront `Referrer-Policy: no-referrer` response header for `/s/*` as a second layer to the page meta.
+   CloudFront `Referrer-Policy: no-referrer` on `/s/*` is done (Step 9).
 4. Keep the working rules in §0.4 and the gotchas in §0.5.
 
 ---

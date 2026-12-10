@@ -197,15 +197,27 @@ run "edge_guard_rails" {
   }
 
   assert {
+    # try(): a missing CSP block fails here as an assertion, not as an "Invalid index" error.
+    condition = alltrue([for p in aws_cloudfront_response_headers_policy.pages : try(
+      one(p.security_headers_config).content_security_policy[0].override == true &&
+      strcontains(one(p.security_headers_config).content_security_policy[0].content_security_policy, "object-src 'none'") &&
+      strcontains(one(p.security_headers_config).content_security_policy[0].content_security_policy, "frame-ancestors 'none'") &&
+      can(regex("script-src 'self' 'sha256-[A-Za-z0-9+/]{43}='(;|$)", one(p.security_headers_config).content_security_policy[0].content_security_policy)) &&
+      !strcontains(one(p.security_headers_config).content_security_policy[0].content_security_policy, "unsafe-inline") &&
+      !strcontains(one(p.security_headers_config).content_security_policy[0].content_security_policy, "unsafe-eval"),
+      false
+    )])
+    error_message = "CSP is ENFORCED on every page: scripts only from our origin plus the one hashed inline script; no unsafe-inline/eval, no plugins, no framing."
+  }
+
+  # Report-only is gone: an old Report-Only header next to the real one would only confuse.
+  assert {
     condition = alltrue([for p in aws_cloudfront_response_headers_policy.pages :
-      alltrue([for h in one(p.custom_headers_config).items :
-        strcontains(h.value, "object-src 'none'") && strcontains(h.value, "frame-ancestors 'none'") &&
-        can(regex("script-src 'self' 'sha256-[A-Za-z0-9+/]{43}='(;|$)", h.value)) &&
-        !strcontains(h.value, "unsafe-inline") && !strcontains(h.value, "unsafe-eval")
-        if h.header == "Content-Security-Policy-Report-Only"
-      ])
+      alltrue([for c in p.custom_headers_config : alltrue([for h in c.items :
+        lower(h.header) != "content-security-policy-report-only"
+      ])])
     ])
-    error_message = "CSP: scripts only from our origin plus the one hashed inline script; no unsafe-inline/eval, no plugins, no framing."
+    error_message = "No Content-Security-Policy-Report-Only header: the CSP is enforced."
   }
 
   # ─── React app bucket ───

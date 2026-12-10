@@ -94,7 +94,7 @@ resource "aws_cloudfront_response_headers_policy" "pages" {
   for_each = local.page_header_policies
 
   name    = "clouddrive-${var.environment}-${each.key}"
-  comment = "CloudDrive pages: HSTS, nosniff, no framing, Referrer-Policy ${each.value}, CSP report-only"
+  comment = "CloudDrive pages: HSTS, nosniff, no framing, Referrer-Policy ${each.value}, CSP"
 
   security_headers_config {
     strict_transport_security {
@@ -113,16 +113,13 @@ resource "aws_cloudfront_response_headers_policy" "pages" {
       referrer_policy = each.value
       override        = true
     }
-  }
-
-  # REPORT-ONLY for now: the browser reports violations in its console but blocks nothing.
-  # After the end-to-end check shows no violations, switch to an enforced
-  # Content-Security-Policy (security_headers_config.content_security_policy).
-  custom_headers_config {
-    items {
-      header   = "Content-Security-Policy-Report-Only"
-      value    = local.content_security_policy
-      override = true
+    # ENFORCED. It ran as Content-Security-Policy-Report-Only first; the browser
+    # end-to-end check (Step 9d) showed no violations after Zod went jitless
+    # (client/src/zodConfig.js). A new violation now BLOCKS the resource: check the
+    # browser console after changing index.html, previews or third-party code.
+    content_security_policy {
+      content_security_policy = local.content_security_policy
+      override                = true
     }
   }
 }
