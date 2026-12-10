@@ -20,9 +20,11 @@ NAME=clouddrive-api-smoke
 PSQL=(docker exec -i clouddrive-db-test psql -U clouddrive -d clouddrive_test -q -v ON_ERROR_STOP=1)
 # Like ECS (readonlyRootFilesystem): nothing in the image is writable, only these mounts.
 # Read-only problems then show up here instead of on AWS.
-RO=(--read-only --tmpfs /tmp:rw,size=64m)
-RO_API=("${RO[@]}"
-  --tmpfs /app/server/tmp-uploads:rw,size=64m,uid=1000,gid=1000,mode=0700
+# /tmp and tmp-uploads get fresh anonymous volumes, like Fargate's: the folder's owner
+# comes from the IMAGE, never from a flag here (a tmpfs with uid=1000 once hid an EACCES
+# that only happened on Fargate). storage-data is local-driver only (not used on AWS).
+RO=(--read-only -v /tmp)
+RO_API=("${RO[@]}" -v /app/server/tmp-uploads
   --tmpfs /app/server/storage-data:rw,size=64m,uid=1000,gid=1000,mode=0700)
 
 pass() { printf '  \033[32m✔\033[0m %s\n' "$1"; }
@@ -31,7 +33,7 @@ random() { node -e 'console.log(require("node:crypto").randomBytes(32).toString(
 
 WORK=$(mktemp -d)
 cleanup() {
-  docker rm -f "$NAME" >/dev/null 2>&1 || true
+  docker rm -f -v "$NAME" >/dev/null 2>&1 || true
   "${PSQL[@]}" -c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
@@ -53,6 +55,17 @@ inside 'cd /app/node_modules && test ! -e prisma && test ! -e vitest && test ! -
 pass "no dev tools (prisma CLI, vitest, eslint, react) in the runtime image"
 inside 'touch /app/server/src/x 2>/dev/null' && fail "the app can modify its own code" || true
 pass "code is read-only for the app user"
+# Fargate keeps a mounted folder's owner/mode only for paths the image declares as VOLUME
+# (see server/Dockerfile). Every containerPath in infra/live/ecs.tf must be declared.
+volumes() { docker image inspect "$1" --format '{{range $p, $_ := .Config.Volumes}}{{$p}} {{end}}'; }
+for path in /tmp /app/server/tmp-uploads; do
+  [[ " $(volumes "$API") " == *" $path "* ]] || fail "API image does not declare VOLUME $path (EACCES on Fargate)"
+done
+[[ " $(volumes "$MIGRATE") " == *" /tmp "* ]] || fail "migrate image does not declare VOLUME /tmp"
+pass "ECS mount paths are image VOLUMEs (Fargate keeps their owner): $(volumes "$API")"
+inside 'stat -c "%U %a" /app/server/tmp-uploads /tmp' | tr '\n' ' ' | grep -q '^node 755 root 1777 $' \
+  || fail "unexpected owner/mode: $(inside 'stat -c "%n %U %a" /app/server/tmp-uploads /tmp' | tr '\n' ' ')"
+pass "tmp-uploads owned by node, /tmp is 1777"
 
 echo "▶ production refuses unsafe settings"
 COMMON=(-e DATABASE_URL="$DB_URL" -e JWT_ACCESS_SECRET="$(random)" -e STORAGE_SIGNING_SECRET="$(random)")

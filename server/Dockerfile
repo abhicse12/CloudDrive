@@ -93,6 +93,8 @@ COPY server/prisma server/prisma
 # Migration URL: ...?sslmode=require&sslcert=/app/certs/rds-root-ca.pem&sslaccept=strict
 # (this engine silently IGNORES sslmode=verify-full / sslrootcert: see server/docker/tls-test.sh).
 COPY --from=certs /certs/rds-root-ca.pem /app/certs/rds-root-ca.pem
+# /tmp keeps its 1777 mode on Fargate (see the VOLUME note in the runtime stage).
+VOLUME ["/tmp"]
 USER node
 WORKDIR /app/server
 # DATABASE_URL comes from the environment (SSM Parameter Store in AWS). No .env exists here.
@@ -114,9 +116,15 @@ COPY --from=build /app/server/src/generated server/src/generated
 COPY --from=certs /certs/rds-global-bundle.pem /app/certs/rds-global-bundle.pem
 # The only writable places: local file storage and upload temp files. (In AWS, files go
 # to S3, and the root filesystem is read-only: ECS mounts a writable volume on
-# tmp-uploads; the smoke test does the same with --read-only + tmpfs.)
+# tmp-uploads; the smoke test does the same with --read-only + anonymous volumes.)
 RUN mkdir -p server/storage-data server/tmp-uploads \
   && chown node:node server/storage-data server/tmp-uploads
+# Fargate mounts EMPTY, root-owned (755) volumes on the task definition's containerPaths,
+# unless the image declares the same paths as VOLUMEs: then it copies the image's folder
+# (owner + mode) into the volume. Without this, the node user gets EACCES in tmp-uploads.
+# Must match infra/live/ecs.tf (mountPoints); smoke-test.sh checks it. Keep it the last
+# instruction that touches these paths: later RUN changes inside a VOLUME are discarded.
+VOLUME ["/tmp", "/app/server/tmp-uploads"]
 USER node
 WORKDIR /app/server
 EXPOSE 4000
