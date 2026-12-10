@@ -261,8 +261,9 @@ Still open:
 - ALB and CloudFront **access logs record full URLs**, so share tokens in `/s/<token>` and
   `/api/public/shares/<token>` would be written there. Both are OFF (Step 9). If they are ever turned on:
   restrict and expire those log buckets, or strip the path/query in a CloudFront log configuration.
-- **Not verified yet:** that rate limits see the real client IP with `TRUST_PROXY=2` (IPs are only in the
-  `sessions` table in the private RDS). Check with a read-only query (e.g. a one-off task) when convenient.
+- **Verified 2026-12-10:** rate limits see the real client IP with `TRUST_PROXY=2`. A one-off ECS task (API
+  image, command override, `BEGIN READ ONLY`, masked output) read the latest `sessions.ip`: 3/3 public (the
+  user's IPv6 address, as the browser reaches CloudFront over IPv6), 0 private; task exit code 0.
 - Phase 8, S3 driver: pre-signed S3 responses **can't carry our file CSP or `nosniff`** (the local
   `/api/storage` route sends both). Still safe because only safe types are inline, with a safe Content-Type, from a
   different origin with no cookies. To get the headers back, serve files through CloudFront with a response-headers
@@ -319,7 +320,7 @@ It's the main learning phase, so it goes in **small sub-steps, each explained an
 - **Hourly costs are running** (RDS ~$0.021/h, API task + public IP ~$0.012/h, ALB ~$0.024/h: ~$45/month).
   Stop when idle: `-var api_desired_count=0` and `aws rds stop-db-instance`; the ALB can't be stopped, only
   removed (see `infra/README.md`).
-- **Next (each a small approved sub-step):** check the client IP in `sessions` (§0.6); background jobs as one
+- **Next (each a small approved sub-step):** background jobs as one
   EventBridge-scheduled task + CloudWatch alarms; CI/CD with GitHub OIDC (no access keys); custom domain (ACM,
   HTTPS on the ALB hop, TLS 1.2 minimum); a teardown drill; the `cross-spawn` chore (mid-December 2026).
 
