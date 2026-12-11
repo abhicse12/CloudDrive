@@ -6,7 +6,13 @@ import { authApi } from '../auth/authApi.js';
 import { sessionExpired } from '../auth/authSlice.js';
 import { dashboardApi } from '../dashboard/dashboardApi.js';
 import { filesApi } from '../files/filesApi.js';
-import { cancelUpload, MAX_PARALLEL, startUploads } from './uploadQueue.js';
+import {
+  cancelUpload,
+  MAX_PARALLEL,
+  NO_RESPONSE_MESSAGE,
+  RESPONSE_TIMEOUT_MS,
+  startUploads,
+} from './uploadQueue.js';
 
 const MB = 1024 * 1024;
 
@@ -14,9 +20,10 @@ const MB = 1024 * 1024;
  * A fake server whose upload requests stay open until the test answers them, so we
  * can watch the queue: how many run at once, progress, cancel mid-way.
  */
-function fakeServer() {
+function fakeServer({ sessionStatus = () => 200, sessionGate = Promise.resolve() } = {}) {
   const uploads = [];
   const other = [];
+  const session = []; // /auth/me and /auth/refresh calls, in order (+ upload names)
   apiClient.defaults.adapter = (config) =>
     new Promise((resolve, reject) => {
       const reply = (status, data) => {
@@ -26,6 +33,16 @@ function fakeServer() {
       };
       if (config.url === '/auth/csrf')
         return reply(200, { success: true, data: { csrfToken: 't' } });
+      if (config.url === '/auth/me' || config.url === '/auth/refresh') {
+        session.push(config.url);
+        const status = sessionStatus(config.url, session);
+        return sessionGate.then(() =>
+          status >= 400
+            ? reply(status, { success: false, error: { code: 'UNAUTHORIZED' } })
+            : reply(200, { success: true, data: { user: { id: 'u1' } } }),
+        );
+      }
+      if (config.url === '/files/upload') session.push(`upload ${config.data.get('files').name}`);
       if (config.url !== '/files/upload') {
         other.push(config.url);
         return reply(200, { success: true, data: { files: [] }, meta: { page: 1, totalPages: 1 } });
@@ -48,7 +65,7 @@ function fakeServer() {
         aborted: () => config.signal.aborted,
       });
     });
-  return { uploads, other };
+  return { uploads, other, session };
 }
 
 const makeFile = (name, size = 10) => {
@@ -200,5 +217,104 @@ describe('upload queue', () => {
     await vi.waitFor(() => expect(server.other).toEqual(['/files', '/files']));
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(server.other).toEqual(['/files', '/files']);
+  });
+});
+
+describe('session check before uploading', () => {
+  it('asks /auth/me first and sends no bytes until it answers', async () => {
+    let open;
+    const server = fakeServer({ sessionGate: new Promise((resolve) => (open = resolve)) });
+    const { store, item } = setup();
+    store.dispatch(startUploads([makeFile('a.txt'), makeFile('b.txt')], null));
+
+    await vi.waitFor(() => expect(server.session).toEqual(['/auth/me']));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(server.uploads).toHaveLength(0); // still waiting for the session check
+    expect(item('a.txt').status).toBe('queued');
+
+    open();
+    await vi.waitFor(() => expect(server.uploads).toHaveLength(2));
+    expect(server.session).toEqual(['/auth/me', 'upload a.txt', 'upload b.txt']);
+  });
+
+  it('refreshes an expired access token BEFORE the upload, so each file is sent once', async () => {
+    // First /auth/me: 401 (access token expired) → refresh OK → /auth/me again: 200.
+    const server = fakeServer({
+      sessionStatus: (url, calls) =>
+        url === '/auth/me' && calls.filter((c) => c === '/auth/me').length === 1 ? 401 : 200,
+    });
+    const { store } = setup();
+    store.dispatch(startUploads([makeFile('a.txt')], null));
+
+    await vi.waitFor(() => expect(server.uploads).toHaveLength(1));
+    expect(server.session).toEqual(['/auth/me', '/auth/refresh', '/auth/me', 'upload a.txt']);
+  });
+
+  it('sends nothing when the session is really over (refresh fails)', async () => {
+    const server = fakeServer({ sessionStatus: () => 401 });
+    const { store } = setup();
+    store.dispatch(startUploads([makeFile('a.txt'), makeFile('b.txt')], null));
+
+    await vi.waitFor(() => expect(server.session).toEqual(['/auth/me', '/auth/refresh']));
+    await vi.waitFor(() => expect(store.getState().uploads.items).toHaveLength(0));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(server.uploads).toHaveLength(0);
+  });
+
+  it('skips the check when no file is left to send', async () => {
+    const server = fakeServer();
+    const { store } = setup();
+    store.dispatch(startUploads([makeFile('huge.iso', 101 * MB)], null));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(server.session).toEqual([]);
+  });
+});
+
+describe('no answer after the file was sent', () => {
+  const startOne = async (size) => {
+    const server = fakeServer();
+    const { store, item } = setup();
+    store.dispatch(startUploads([makeFile('big.bin', size)], null));
+    await vi.waitFor(() => expect(server.uploads).toHaveLength(1));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    return { server, item };
+  };
+  const restoreTimers = () => vi.useRealTimers();
+
+  it('fails the upload 2 minutes after the LAST byte, not while it is still sending', async () => {
+    const { server, item } = await startOne(4 * MB);
+    try {
+      // Slow line: half the file after 3 minutes. No timer yet → still uploading.
+      server.uploads[0].progress(2 * MB);
+      await vi.advanceTimersByTimeAsync(3 * 60 * 1000);
+      expect(item('big.bin').status).toBe('uploading');
+      expect(server.uploads[0].aborted()).toBe(false);
+
+      // Whole body sent; the server stays silent for (almost) the whole window.
+      server.uploads[0].progress(4 * MB);
+      await vi.advanceTimersByTimeAsync(RESPONSE_TIMEOUT_MS - 1000);
+      expect(item('big.bin').status).toBe('uploading');
+
+      await vi.advanceTimersByTimeAsync(1000);
+      await vi.waitFor(() => expect(item('big.bin').status).toBe('error'));
+      expect(item('big.bin').error).toBe(NO_RESPONSE_MESSAGE);
+      expect(server.uploads[0].aborted()).toBe(true);
+    } finally {
+      restoreTimers();
+    }
+  });
+
+  it('keeps an upload whose answer arrives in time', async () => {
+    const { server, item } = await startOne(1 * MB);
+    try {
+      server.uploads[0].progress(1 * MB);
+      await vi.advanceTimersByTimeAsync(RESPONSE_TIMEOUT_MS - 5000);
+      server.uploads[0].succeed();
+      await vi.waitFor(() => expect(item('big.bin').status).toBe('done'));
+      await vi.advanceTimersByTimeAsync(10_000); // the cleared timer must not fire
+      expect(item('big.bin').status).toBe('done');
+    } finally {
+      restoreTimers();
+    }
   });
 });

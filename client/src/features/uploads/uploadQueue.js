@@ -28,6 +28,15 @@ import {
  */
 export const MAX_PARALLEL = 3;
 
+/**
+ * Once a file's bytes are all sent, the server should answer within this time (it still
+ * copies the file to storage and saves it, so not instantly). Only starts AFTER the body
+ * is sent: a big file on a slow line is never cut off while it is still uploading.
+ */
+export const RESPONSE_TIMEOUT_MS = 2 * 60 * 1000;
+export const NO_RESPONSE_MESSAGE =
+  "The server didn't answer after the file was sent. Please try again.";
+
 // Not serialisable, so kept beside the store, keyed by upload ID.
 const pendingFiles = new Map();
 const controllers = new Map();
@@ -71,7 +80,18 @@ export const startUploads = (fileList, folderId) => (dispatch, getState) => {
   });
 
   dispatch(queued(items));
-  dispatch(pump());
+  if (items.some((item) => item.status === 'queued')) {
+    // Check the session BEFORE sending any bytes. An expired access token would make
+    // the server answer 401 before reading the body, and the upload would be sent twice
+    // (401, refresh, retry); behind CloudFront over HTTP/3 that early 401 even got lost
+    // and the upload hung. /auth/me goes through apiClient, so an expired token is
+    // refreshed here. If the session is really over, sessionEnded drops the queue and
+    // nothing is sent. A network error here is ignored: each upload reports its own.
+    apiClient
+      .get('/auth/me')
+      .catch(() => {})
+      .then(() => dispatch(pump()));
+  }
   return items.map((item) => item.id);
 };
 
@@ -98,11 +118,23 @@ const uploadOne = (item) => async (dispatch, getState) => {
   form.append('files', pendingFiles.get(item.id), item.name);
 
   let lastPercent = -1;
+  // Armed once the whole body is sent; aborts if the server then stays silent.
+  let responseTimer = null;
+  let noResponse = false;
+  const armResponseTimer = () => {
+    responseTimer ??= setTimeout(() => {
+      noResponse = true;
+      controller.abort();
+    }, RESPONSE_TIMEOUT_MS);
+  };
+
   try {
     const response = await apiClient.post('/files/upload', form, {
       signal: controller.signal,
       timeout: 0, // a big file on a slow connection can take far longer than 30 s
-      onUploadProgress: ({ loaded }) => {
+      onUploadProgress: ({ loaded, total }) => {
+        // `total` is the whole multipart body (a little more than the file itself).
+        if (loaded >= (total ?? item.size)) armResponseTimer();
         // Progress fires many times per second; update the UI once per percent.
         const percent = item.size > 0 ? Math.floor((loaded / item.size) * 100) : 100;
         if (percent === lastPercent) return;
@@ -113,13 +145,16 @@ const uploadOne = (item) => async (dispatch, getState) => {
     dispatch(succeeded({ id: item.id, file: response.data?.data?.uploaded?.[0] }));
     scheduleRefresh(dispatch);
   } catch (error) {
-    if (error.code === 'ERR_CANCELED') {
+    if (noResponse) {
+      dispatch(failed({ id: item.id, error: NO_RESPONSE_MESSAGE }));
+    } else if (error.code === 'ERR_CANCELED') {
       dispatch(canceled(item.id));
     } else {
       const message = describeUploadError(toApiError(error), selectConfig(getState()));
       dispatch(failed({ id: item.id, error: message }));
     }
   } finally {
+    clearTimeout(responseTimer);
     controllers.delete(item.id);
     pendingFiles.delete(item.id);
     dispatch(pump()); // a slot is free: start the next one
