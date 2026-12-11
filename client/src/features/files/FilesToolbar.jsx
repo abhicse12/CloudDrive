@@ -5,10 +5,10 @@ import { DropdownMenu } from '../../components/ui/DropdownMenu.jsx';
 const SORT_LABELS = { name: 'Name', createdAt: 'Date added', size: 'Size' };
 
 const chip = (active) =>
-  `shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+  `shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-[color,background-color,border-color] duration-200 ${
     active
       ? 'border-primary bg-primary text-on-primary'
-      : 'border-border bg-surface text-fg-muted hover:bg-surface-muted hover:text-fg'
+      : 'border-border bg-surface-muted text-fg-muted hover:border-border-strong hover:text-fg'
   }`;
 
 /** Category filter chips on the left; sort and grid/list on the right. */
@@ -71,7 +71,7 @@ export function FilesToolbar({ params, onChange, viewMode, onViewModeChange }) {
         <div
           role="group"
           aria-label="View"
-          className="ml-1 flex rounded-lg border border-border bg-surface p-0.5"
+          className="ml-1 flex gap-0.5 rounded-xl border border-border bg-surface-muted p-0.5"
         >
           {[
             ['grid', 'Grid view', LayoutGrid],
@@ -83,8 +83,11 @@ export function FilesToolbar({ params, onChange, viewMode, onViewModeChange }) {
               aria-label={label}
               aria-pressed={viewMode === mode}
               onClick={() => onViewModeChange(mode)}
-              className={`rounded-md p-1.5 ${
-                viewMode === mode ? 'bg-surface-muted text-fg' : 'text-fg-subtle hover:text-fg'
+              // The active view is a small gold pill.
+              className={`rounded-lg p-1.5 transition-[color,background-color] duration-200 ${
+                viewMode === mode
+                  ? 'bg-primary text-on-primary shadow-sm'
+                  : 'text-fg-muted hover:text-fg'
               }`}
             >
               <Icon className="size-4" aria-hidden="true" />

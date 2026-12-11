@@ -11,15 +11,20 @@ export function Skeleton({ className = '' }) {
 /** "Nothing here yet" with an icon and, usually, the action that fixes it. */
 export function EmptyState({ Icon, title, description, action }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border px-6 py-14 text-center">
+    <div className="relative flex flex-col items-center justify-center overflow-hidden rounded-2xl border border-dashed border-brand-400/50 bg-surface px-6 py-14 text-center">
+      {/* A soft gold glow behind the icon. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(18rem_10rem_at_50%_25%,var(--glow),transparent_70%)] opacity-60"
+      />
       {Icon && (
-        <span className="grid size-12 place-items-center rounded-2xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
-          <Icon className="size-6" aria-hidden="true" />
+        <span className="relative grid size-14 place-items-center rounded-2xl border border-border bg-primary/15 text-brand-600 shadow-glow dark:text-brand-300">
+          <Icon className="size-7" aria-hidden="true" />
         </span>
       )}
-      <h2 className="mt-4 font-medium">{title}</h2>
-      {description && <p className="mt-1 max-w-sm text-sm text-fg-muted">{description}</p>}
-      {action && <div className="mt-5">{action}</div>}
+      <h2 className="relative mt-5 text-base font-semibold">{title}</h2>
+      {description && <p className="relative mt-1 max-w-sm text-sm text-fg-muted">{description}</p>}
+      {action && <div className="relative mt-6">{action}</div>}
     </div>
   );
 }

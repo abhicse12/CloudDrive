@@ -1,9 +1,17 @@
 import { formatBytes } from '../../utils/format.js';
 
-/** "1.2 GB of 5 GB used" with a progress bar that turns amber/red as space runs out. */
+/**
+ * "1.2 GB of 5 GB used" with a gold progress bar (soft glow) that turns orange, then red,
+ * as space runs out. Orange, not amber: amber would look like the normal gold.
+ */
 export function StorageMeter({ used, limit, compact = false }) {
   const percent = limit > 0 ? Math.min(100, (used / limit) * 100) : 0;
-  const barColor = percent >= 95 ? 'bg-danger' : percent >= 80 ? 'bg-amber-500' : 'bg-brand-600';
+  const barColor =
+    percent >= 95
+      ? 'bg-danger-solid'
+      : percent >= 80
+        ? 'bg-orange-500'
+        : 'bg-linear-to-r from-brand-600 to-brand-400 shadow-[0_0_10px_var(--glow)]';
 
   return (
     <div>
@@ -14,7 +22,7 @@ export function StorageMeter({ used, limit, compact = false }) {
         </span>
       </div>
       <div
-        className="mt-2 h-2 overflow-hidden rounded-full bg-surface-muted"
+        className="mt-2 h-2 overflow-hidden rounded-full bg-brand-200/50 dark:bg-white/8"
         role="progressbar"
         aria-label="Storage used"
         aria-valuemin={0}
@@ -22,7 +30,7 @@ export function StorageMeter({ used, limit, compact = false }) {
         aria-valuenow={Math.round(percent)}
       >
         <div
-          className={`h-full rounded-full transition-[width] duration-500 ${barColor}`}
+          className={`h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none ${barColor}`}
           style={{ width: `${percent}%` }}
         />
       </div>

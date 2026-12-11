@@ -58,7 +58,7 @@ export function FileGrid({ files, isSelected, selectionActive, handlersFor, menu
             onClick={handlers.onSelect}
             onDoubleClick={handlers.onOpen}
             onContextMenu={handlers.onContextMenu}
-            className={`group relative flex min-w-0 cursor-default flex-col rounded-2xl border p-3 shadow-sm transition-colors select-none ${selectedStyle(selected)}`}
+            className={`group lift relative flex min-w-0 cursor-default flex-col rounded-2xl border p-3 shadow-sm select-none ${selectedStyle(selected)}`}
           >
             <div className="absolute top-4 left-4 z-10">
               <SelectCheckbox
@@ -68,7 +68,7 @@ export function FileGrid({ files, isSelected, selectionActive, handlersFor, menu
                 onToggle={handlers.onToggle}
               />
             </div>
-            <div className="grid aspect-[4/3] place-items-center rounded-xl bg-surface-muted/60">
+            <div className="grid aspect-[4/3] place-items-center rounded-xl bg-surface-muted/50 transition-colors duration-200 group-hover:bg-surface-muted">
               <FileIcon category={file.category} size="lg" />
             </div>
             <div className="mt-3 flex min-w-0 items-start gap-1">
@@ -96,7 +96,7 @@ export function FileGrid({ files, isSelected, selectionActive, handlersFor, menu
 
 export function FileTable({ files, isSelected, selectionActive, handlersFor, menuFor }) {
   return (
-    <div className="overflow-x-auto rounded-2xl border border-border bg-surface shadow-sm">
+    <div className="glass overflow-x-auto rounded-2xl shadow-sm">
       <table className="w-full text-left text-sm">
         <thead className="border-b border-border text-xs text-fg-subtle uppercase">
           <tr>
@@ -106,13 +106,13 @@ export function FileTable({ files, isSelected, selectionActive, handlersFor, men
             <th scope="col" className="px-2 py-3 font-medium">
               Name
             </th>
-            <th scope="col" className="hidden px-4 py-3 font-medium sm:table-cell">
+            <th scope="col" className="hidden w-32 px-4 py-3 font-medium sm:table-cell">
               Type
             </th>
-            <th scope="col" className="px-4 py-3 text-right font-medium">
+            <th scope="col" className="w-24 px-4 py-3 text-right font-medium">
               Size
             </th>
-            <th scope="col" className="hidden px-4 py-3 font-medium md:table-cell">
+            <th scope="col" className="hidden w-36 px-4 py-3 font-medium md:table-cell">
               Added
             </th>
             <th scope="col" className="w-12 px-2 py-3">
@@ -130,8 +130,8 @@ export function FileTable({ files, isSelected, selectionActive, handlersFor, men
                 onClick={handlers.onSelect}
                 onDoubleClick={handlers.onOpen}
                 onContextMenu={handlers.onContextMenu}
-                className={`group cursor-default select-none ${
-                  selected ? 'bg-brand-50/70 dark:bg-brand-500/10' : 'hover:bg-surface-muted/60'
+                className={`group cursor-default transition-colors duration-150 select-none ${
+                  selected ? 'bg-primary/12' : 'hover:bg-surface-muted/60'
                 }`}
               >
                 <td className="px-4 py-2.5">

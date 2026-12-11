@@ -1,6 +1,7 @@
 import { ArrowLeft, FileText, Film, Image as ImageIcon, ShieldCheck } from 'lucide-react';
 import { Link, Outlet } from 'react-router';
 import { ThemeToggle } from '../components/common/ThemeToggle.jsx';
+import { Card } from '../components/ui/Card.jsx';
 import { Logo } from '../components/ui/Logo.jsx';
 
 // Decorative "files" floating on the brand panel (glass cards).
@@ -69,16 +70,21 @@ export function AuthLayout() {
         </div>
       </aside>
 
-      <main className="flex flex-col px-4 py-6 sm:px-6">
-        <div className="flex items-center justify-between">
+      <main className="relative flex flex-col overflow-hidden px-4 py-6 sm:px-6">
+        {/* A soft gold glow behind the form card. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(30rem_24rem_at_50%_50%,rgb(209_164_80/0.22),transparent_70%)] dark:bg-[radial-gradient(30rem_24rem_at_50%_50%,rgb(209_164_80/0.12),transparent_70%)]"
+        />
+        <div className="relative flex items-center justify-between">
           <Link to="/" aria-label="CloudDrive home" className="lg:invisible">
             <Logo />
           </Link>
           <ThemeToggle />
         </div>
-        <div className="mx-auto my-auto w-full max-w-sm py-10">
+        <Card className="relative mx-auto my-auto w-full max-w-md p-6 shadow-xl sm:p-8">
           <Outlet />
-        </div>
+        </Card>
       </main>
     </div>
   );
