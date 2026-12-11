@@ -7,7 +7,7 @@ const SORT_LABELS = { name: 'Name', createdAt: 'Date added', size: 'Size' };
 const chip = (active) =>
   `shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
     active
-      ? 'border-brand-600 bg-brand-600 text-white'
+      ? 'border-primary bg-primary text-on-primary'
       : 'border-border bg-surface text-fg-muted hover:bg-surface-muted hover:text-fg'
   }`;
 

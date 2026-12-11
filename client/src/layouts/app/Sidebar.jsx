@@ -7,7 +7,7 @@ import { useGetStatsQuery } from '../../features/dashboard/dashboardApi.js';
 import { NAV_ITEMS } from './navigation.js';
 
 const itemBase =
-  'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors';
+  'flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-[color,background-color,box-shadow] duration-200';
 
 /** Sidebar content, shared by the desktop sidebar and the mobile drawer. */
 export function Sidebar({ onNavigate }) {
@@ -47,7 +47,8 @@ export function Sidebar({ onNavigate }) {
                   className={({ isActive }) =>
                     `${itemBase} ${
                       isActive
-                        ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300'
+                        ? // A gold bar on the left edge marks the current page.
+                          'bg-primary/15 text-fg shadow-[inset_3px_0_0_var(--primary)]'
                         : 'text-fg-muted hover:bg-surface-muted hover:text-fg'
                     }`
                   }
@@ -62,7 +63,7 @@ export function Sidebar({ onNavigate }) {
       </nav>
 
       {user && (
-        <div className="rounded-xl border border-border bg-canvas p-4">
+        <div className="glass rounded-2xl p-4">
           <StorageMeter
             used={stats?.storageUsed ?? user.storageUsed}
             limit={stats?.storageLimit ?? user.storageLimit}

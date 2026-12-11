@@ -60,7 +60,9 @@ export function Dialog({
       onClick={(event) => {
         if (event.target === ref.current) requestClose();
       }}
-      className={`m-auto w-[calc(100%-2rem)] ${SIZES[size]} rounded-2xl border border-border bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-sm`}
+      // Glass over the dimmed page: popover colour at 85% + blur (the dark backdrop keeps
+      // the text contrast). Opens with a 200 ms fade + scale (none with reduced motion).
+      className={`m-auto w-[calc(100%-2rem)] ${SIZES[size]} rounded-2xl border border-border bg-popover/85 p-0 text-fg shadow-2xl backdrop-blur-xl transition-[opacity,scale] duration-200 ease-out starting:scale-95 starting:opacity-0 motion-reduce:transition-none backdrop:bg-brand-950/40 backdrop:backdrop-blur-sm dark:backdrop:bg-black/60`}
     >
       {open && (
         <div className="p-6">

@@ -20,7 +20,7 @@ export function UploadTray() {
     <button
       type="button"
       onClick={() => dispatch(dialogOpened())}
-      className="fixed bottom-4 left-4 z-50 flex items-center gap-2.5 rounded-full border border-border bg-surface px-4 py-2.5 text-sm shadow-lg hover:bg-surface-muted lg:left-68"
+      className="fixed bottom-4 left-4 z-50 flex items-center gap-2.5 rounded-full border border-border bg-popover px-4 py-2.5 text-sm shadow-lg transition-colors duration-200 hover:border-border-strong lg:left-68"
     >
       <CloudUpload className="size-4 animate-pulse text-brand-600" aria-hidden="true" />
       Uploading {active.length} {active.length === 1 ? 'file' : 'files'} · {percent}%

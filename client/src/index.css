@@ -34,6 +34,7 @@
   --color-canvas: var(--canvas); /* page background */
   --color-surface: var(--surface); /* cards, panels (translucent: "glass") */
   --color-surface-muted: var(--surface-muted); /* hover rows, inputs */
+  --color-popover: var(--popover); /* menus, toasts: OPAQUE (no blur behind them) */
   --color-border: var(--border); /* decorative (cards, dividers) */
   --color-border-strong: var(--border-strong); /* input boundaries */
   --color-fg: var(--fg); /* main text */
@@ -44,8 +45,12 @@
   --color-on-primary: var(--on-primary); /* text on primary (WCAG AA checked) */
   --color-glow: var(--glow); /* hover glow / focus halo */
   --color-focus: var(--focus); /* keyboard focus outline (3:1 against the canvas) */
-  --color-danger: var(--danger);
+  --color-danger: var(--danger); /* danger TEXT */
+  --color-danger-solid: var(--danger-solid); /* danger BUTTON background (white text) */
   --color-success: var(--success);
+
+  /* Hover glow for buttons and interactive cards. */
+  --shadow-glow: 0 0 0 1px var(--glow), 0 8px 28px -10px var(--glow);
 }
 
 /*
@@ -72,6 +77,7 @@
   --canvas: #fff5e1;
   --surface: rgb(255 255 255 / 0.7);
   --surface-muted: rgb(242 215 164 / 0.35);
+  --popover: #fffcf6; /* = the glass surface over the canvas, made opaque */
   --border: #f2d7a4;
   --border-strong: #a66b2e; /* input boundaries: 3:1 against the canvas (WCAG 1.4.11) */
   --fg: #5c3311;
@@ -83,6 +89,7 @@
   --glow: rgb(209 164 80 / 0.35);
   --focus: #94602a;
   --danger: #dc2626;
+  --danger-solid: #c62828;
   --success: #15803d;
   color-scheme: light;
 }
@@ -92,6 +99,7 @@
   --canvas: #0f0c08;
   --surface: rgb(92 51 17 / 0.25);
   --surface-muted: rgb(92 51 17 / 0.45);
+  --popover: #22160a; /* = the glass surface over the canvas, made opaque */
   --border: rgb(242 215 164 / 0.1);
   --border-strong: rgb(242 215 164 / 0.5);
   --fg: #fff5e1;
@@ -108,16 +116,32 @@
 }
 
 /*
- * PHASE 1 PREVIEW ONLY (delete in Phase 2, when buttonClasses.js uses bg-primary /
- * text-on-primary): solid primary surfaces get the theme's primary + its text colour, so
- * dark mode shows the light primary with dark text instead of white-on-light (fails AA).
+ * Glass: the translucent surface + blur. ONLY for cards, the sidebar and modals (blur is
+ * expensive and hurts text over busy content); menus and toasts use bg-popover instead.
  */
-.bg-brand-600.text-white {
-  background-color: var(--primary);
-  color: var(--on-primary);
+@utility glass {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
 }
-.bg-brand-600.text-white:hover {
-  background-color: var(--primary-hover);
+
+/* Interactive cards: lift 2px and glow on hover (no movement with reduced motion). */
+@utility lift {
+  transition:
+    transform 200ms ease,
+    box-shadow 200ms ease,
+    border-color 200ms ease;
+  &:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-glow);
+    border-color: var(--border-strong);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &:hover {
+      transform: none;
+    }
+  }
 }
 
 @layer base {
@@ -134,6 +158,11 @@
 
   body {
     @apply min-h-dvh font-sans;
+  }
+
+  /* Selected text in the palette instead of the browser's blue. */
+  ::selection {
+    background-color: var(--glow);
   }
 
   /* Visible keyboard focus everywhere (accessibility), but not on mouse click. */

@@ -8,16 +8,18 @@ import {
   Search,
   Video,
 } from 'lucide-react';
+import { categoryLook } from '../../components/files/fileCategories.js';
 
 const FOLDERS = ['Documents', 'Photos', 'Trips', 'Music'];
 
+// Same muted category colours as the real app (fileCategories.js).
 const FILES = [
-  { name: 'Specification.pdf', Icon: FileText, color: 'text-rose-500 bg-rose-500/10' },
-  { name: 'Sicily.mp4', Icon: Video, color: 'text-amber-500 bg-amber-500/10' },
-  { name: 'DSC03877.jpg', Icon: ImageIcon, color: 'text-emerald-500 bg-emerald-500/10' },
-  { name: 'Budget-2026.xlsx', Icon: FileSpreadsheet, color: 'text-green-600 bg-green-600/10' },
-  { name: 'BlueRiver.mp3', Icon: Music, color: 'text-sky-500 bg-sky-500/10' },
-  { name: 'Archive.zip', Icon: FileArchive, color: 'text-violet-500 bg-violet-500/10' },
+  { name: 'Specification.pdf', Icon: FileText, color: categoryLook('DOCUMENT').tile },
+  { name: 'Sicily.mp4', Icon: Video, color: categoryLook('VIDEO').tile },
+  { name: 'DSC03877.jpg', Icon: ImageIcon, color: categoryLook('IMAGE').tile },
+  { name: 'Budget-2026.xlsx', Icon: FileSpreadsheet, color: categoryLook('DOCUMENT').tile },
+  { name: 'BlueRiver.mp3', Icon: Music, color: categoryLook('AUDIO').tile },
+  { name: 'Archive.zip', Icon: FileArchive, color: categoryLook('ARCHIVE').tile },
 ];
 
 /**
@@ -51,7 +53,7 @@ export function ProductPreview() {
               <span>38%</span>
             </div>
             <div className="mt-1.5 h-1.5 rounded-full bg-surface-muted">
-              <div className="h-full w-[38%] rounded-full bg-brand-600" />
+              <div className="h-full w-[38%] rounded-full bg-primary" />
             </div>
           </div>
         </div>
@@ -63,7 +65,7 @@ export function ProductPreview() {
             <span className="ml-auto flex h-7 w-40 items-center gap-1.5 rounded-md border border-border bg-surface px-2 text-[10px] text-fg-subtle">
               <Search className="size-3" /> Search files
             </span>
-            <span className="h-7 rounded-md bg-brand-600 px-3 text-[10px] leading-7 font-medium text-white">
+            <span className="h-7 rounded-md bg-primary px-3 text-[10px] leading-7 font-medium text-on-primary">
               + New
             </span>
           </div>

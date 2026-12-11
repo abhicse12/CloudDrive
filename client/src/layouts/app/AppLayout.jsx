@@ -21,7 +21,7 @@ export function AppLayout() {
   return (
     <div className="flex min-h-dvh">
       {/* Desktop sidebar */}
-      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 border-r border-border bg-surface lg:block">
+      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 border-r border-border bg-surface backdrop-blur-xl lg:block">
         <Sidebar />
       </aside>
 
@@ -39,7 +39,7 @@ export function AppLayout() {
             onClick={closeDrawer}
             className="absolute inset-0 bg-black/40 backdrop-blur-sm"
           />
-          <aside className="relative h-full w-72 max-w-[85vw] border-r border-border bg-surface shadow-xl">
+          <aside className="relative h-full w-72 max-w-[85vw] border-r border-border bg-popover/90 shadow-xl backdrop-blur-xl">
             <button
               type="button"
               onClick={closeDrawer}

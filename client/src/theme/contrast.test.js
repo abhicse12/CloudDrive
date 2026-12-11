@@ -61,6 +61,8 @@ describe.each(Object.entries(themes))('%s theme', (name, t) => {
     ['text on canvas', over(t.fg, canvas), canvas, 4.5],
     ['text on glass surface', over(t.fg, surface), surface, 4.5],
     ['muted text on surface', over(t['fg-muted'], surface), surface, 4.5],
+    ['text on menus / toasts (popover)', over(t.fg, solid('popover')), solid('popover'), 4.5],
+    ['muted text on menus / toasts', over(t['fg-muted'], solid('popover')), solid('popover'), 4.5],
     ['subtle text on surface', over(t['fg-subtle'], surface), surface, 4.5],
     ['muted text on inputs / hover rows', over(t['fg-muted'], inputBg), inputBg, 4.5],
     ['button text on primary', solid('on-primary'), solid('primary'), 4.5],
@@ -69,6 +71,7 @@ describe.each(Object.entries(themes))('%s theme', (name, t) => {
     ['white text on brand-600 (gradient panels)', [255, 255, 255], solid('brand-600'), 4.5],
     ['white text on accent-600 (gradient panels)', [255, 255, 255], solid('accent-600'), 4.5],
     ['danger text on surface', solid('danger'), surface, 4.5],
+    ['white text on danger buttons', [255, 255, 255], solid('danger-solid'), 4.5],
     ['input border against the canvas (WCAG 1.4.11)', over(t['border-strong'], canvas), canvas, 3],
     ['focus outline against the canvas', solid('focus'), canvas, 3],
   ])('%s', (_what, fg, bg, min) => {
