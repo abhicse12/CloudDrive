@@ -226,6 +226,12 @@ npm test                      # all tests (server tests use the test DB on 5433)
   paths `/index.html`): prefix those commands with `MSYS_NO_PATHCONV=1`.
 - `TRUST_PROXY` counts proxies: CloudFront + ALB = `2`. App logs don't record client IPs (only the `sessions`
   table does), so checking it needs a database query.
+- **CloudFront over HTTP/3 lost early responses** (2026-12-11): uploads hung forever after the session's access
+  token expired. The API answered 401 in 1 ms, before reading the body, and over HTTP/3 that response never
+  reached the browser (HTTP/2: ~100 ms; curl uses HTTP/2, so it looked fine). Fixes: `http_version = "http2"`
+  (edge test guards it), the client checks `/auth/me` (refreshing if needed) before an upload batch, and an
+  upload fails if the server stays silent 2 min after the last byte. Reproduce such issues with headless Chrome
+  (h3 by default, `--disable-quic` for h2), not curl.
 
 ### 0.6 Known follow-ups and accepted risks
 

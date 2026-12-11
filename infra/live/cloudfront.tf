@@ -128,8 +128,12 @@ resource "aws_cloudfront_distribution" "main" {
   enabled             = true
   comment             = "CloudDrive ${var.environment}"
   default_root_object = "index.html"
-  http_version        = "http2and3"
-  is_ipv6_enabled     = true
+  # NOT http2and3: over HTTP/3, CloudFront never delivered a response that the origin sent
+  # BEFORE it had read the whole request body (an early 401/403/413/429 on an upload). The
+  # browser sent the body to 100% and then waited forever. Same request over HTTP/2: the
+  # 401 arrives in ~100 ms. Reproduced 2026-12-11 with headless Chrome (300 KB upload).
+  http_version    = "http2"
+  is_ipv6_enabled = true
   # North America, Europe, Asia (incl. India), Middle East, Africa; skips the priciest edges.
   price_class = "PriceClass_200"
 

@@ -147,6 +147,13 @@ run "edge_guard_rails" {
     error_message = "Every path is HTTPS only (redirect or https-only), never plain HTTP."
   }
 
+  # HTTP/3 swallowed early API responses (a 401/413/429 sent before the upload body was
+  # read): uploads hung forever. See the comment on http_version in cloudfront.tf.
+  assert {
+    condition     = aws_cloudfront_distribution.main.http_version == "http2"
+    error_message = "CloudFront must serve HTTP/2 only: over HTTP/3, early responses to uploads never reached the browser."
+  }
+
   assert {
     condition = alltrue([for b in aws_cloudfront_distribution.main.ordered_cache_behavior :
       b.target_origin_id == "api" &&
