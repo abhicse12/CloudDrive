@@ -6,66 +6,142 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Design tokens.
- * - Brand palette (indigo → violet) is fixed.
- * - Semantic tokens (surface, text, border...) point to CSS variables that change in
- *   dark mode, so components write `bg-surface` once and get both themes for free.
+ * Design tokens ("dark glass").
+ * - Brand scale (50 → 950) is the same in both themes, so gradients and tints written
+ *   with brand-* classes keep working; it comes from the palette below.
+ * - Semantic tokens (canvas, surface, primary...) point to CSS variables that change per
+ *   theme, so components write `bg-surface` once and get both themes for free.
  */
 @theme {
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
-
-  --color-brand-50: #eef2ff;
-  --color-brand-100: #e0e7ff;
-  --color-brand-200: #c7d2fe;
-  --color-brand-300: #a5b4fc;
-  --color-brand-400: #818cf8;
-  --color-brand-500: #6366f1;
-  --color-brand-600: #4f46e5;
-  --color-brand-700: #4338ca;
-  --color-brand-800: #3730a3;
-  --color-brand-900: #312e81;
-  --color-brand-950: #1e1b4b;
-
-  --color-accent-500: #8b5cf6;
-  --color-accent-600: #7c3aed;
 }
 
 @theme inline {
+  --color-brand-50: var(--brand-50);
+  --color-brand-100: var(--brand-100);
+  --color-brand-200: var(--brand-200);
+  --color-brand-300: var(--brand-300);
+  --color-brand-400: var(--brand-400);
+  --color-brand-500: var(--brand-500);
+  --color-brand-600: var(--brand-600);
+  --color-brand-700: var(--brand-700);
+  --color-brand-800: var(--brand-800);
+  --color-brand-900: var(--brand-900);
+  --color-brand-950: var(--brand-950);
+  --color-accent-500: var(--accent-500);
+  --color-accent-600: var(--accent-600);
+
   --color-canvas: var(--canvas); /* page background */
-  --color-surface: var(--surface); /* cards, panels */
+  --color-surface: var(--surface); /* cards, panels (translucent: "glass") */
   --color-surface-muted: var(--surface-muted); /* hover rows, inputs */
-  --color-border: var(--border);
+  --color-popover: var(--popover); /* menus, toasts: OPAQUE (no blur behind them) */
+  --color-border: var(--border); /* decorative (cards, dividers) */
+  --color-border-strong: var(--border-strong); /* input boundaries */
   --color-fg: var(--fg); /* main text */
   --color-fg-muted: var(--fg-muted); /* secondary text */
   --color-fg-subtle: var(--fg-subtle); /* hints, placeholders */
-  --color-danger: var(--danger);
+  --color-primary: var(--primary); /* solid buttons, active toggles */
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary); /* text on primary (WCAG AA checked) */
+  --color-glow: var(--glow); /* hover glow / focus halo */
+  --color-focus: var(--focus); /* keyboard focus outline (3:1 against the canvas) */
+  --color-danger: var(--danger); /* danger TEXT */
+  --color-danger-solid: var(--danger-solid); /* danger BUTTON background (white text) */
   --color-success: var(--success);
+
+  /* Hover glow for buttons and interactive cards. */
+  --shadow-glow: 0 0 0 1px var(--glow), 0 8px 28px -10px var(--glow);
 }
 
+/*
+ * Palette "Champagne Gold". Five shades: #5c3311 #a66b2e #d1a450 #f2d7a4 #fff5e1 (+ opacity),
+ * plus #94602a (#a66b2e darkened just enough for AA: white button text 5.3:1, link
+ * text 4.9:1; #a66b2e itself gives 4.41 / 4.07) and the dark canvas #0f0c08 (neutral).
+ * Every text/background pair is checked for WCAG AA (UI refresh, Phase 1).
+ */
 :root {
-  --canvas: #f8fafc;
-  --surface: #ffffff;
-  --surface-muted: #f1f5f9;
-  --border: #e2e8f0;
-  --fg: #0f172a;
-  --fg-muted: #475569;
-  --fg-subtle: #94a3b8;
+  --brand-50: #fff5e1;
+  --brand-100: #fff5e1;
+  --brand-200: #f2d7a4;
+  --brand-300: #f2d7a4;
+  --brand-400: #d1a450;
+  --brand-500: #d1a450;
+  --brand-600: #94602a;
+  --brand-700: #5c3311;
+  --brand-800: #5c3311;
+  --brand-900: #5c3311;
+  --brand-950: #5c3311;
+  --accent-500: #f2d7a4;
+  --accent-600: #5c3311;
+
+  --canvas: #fff5e1;
+  --surface: rgb(255 255 255 / 0.7);
+  --surface-muted: rgb(242 215 164 / 0.35);
+  --popover: #fffcf6; /* = the glass surface over the canvas, made opaque */
+  --border: #f2d7a4;
+  --border-strong: #a66b2e; /* input boundaries: 3:1 against the canvas (WCAG 1.4.11) */
+  --fg: #5c3311;
+  --fg-muted: rgb(92 51 17 / 0.85);
+  --fg-subtle: rgb(92 51 17 / 0.72);
+  --primary: #94602a;
+  --primary-hover: #5c3311;
+  --on-primary: #ffffff;
+  --glow: rgb(209 164 80 / 0.35);
+  --focus: #94602a;
   --danger: #dc2626;
-  --success: #16a34a;
+  --danger-solid: #c62828;
+  --success: #15803d;
   color-scheme: light;
 }
 
+/* Warm near-black canvas with 25% brown glass. */
 .dark {
-  --canvas: #0b0d17;
-  --surface: #131627;
-  --surface-muted: #1c2035;
-  --border: #272c45;
-  --fg: #f1f5f9;
-  --fg-muted: #a5adc6;
-  --fg-subtle: #6b7394;
+  --canvas: #0f0c08;
+  --surface: rgb(92 51 17 / 0.25);
+  --surface-muted: rgb(92 51 17 / 0.45);
+  --popover: #22160a; /* = the glass surface over the canvas, made opaque */
+  --border: rgb(242 215 164 / 0.1);
+  --border-strong: rgb(242 215 164 / 0.5);
+  --fg: #fff5e1;
+  --fg-muted: rgb(242 215 164 / 0.75);
+  --fg-subtle: rgb(242 215 164 / 0.6);
+  --primary: #d1a450;
+  --primary-hover: #f2d7a4;
+  --on-primary: #5c3311;
+  --glow: rgb(242 215 164 / 0.35);
+  --focus: #f2d7a4;
   --danger: #f87171;
   --success: #4ade80;
   color-scheme: dark; /* native scrollbars and form controls go dark too */
+}
+
+/*
+ * Glass: the translucent surface + blur. ONLY for cards, the sidebar and modals (blur is
+ * expensive and hurts text over busy content); menus and toasts use bg-popover instead.
+ */
+@utility glass {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+
+/* Interactive cards: lift 2px and glow on hover (no movement with reduced motion). */
+@utility lift {
+  transition:
+    transform 200ms ease,
+    box-shadow 200ms ease,
+    border-color 200ms ease;
+  &:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-glow);
+    border-color: var(--border-strong);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &:hover {
+      transform: none;
+    }
+  }
 }
 
 @layer base {
@@ -84,9 +160,14 @@
     @apply min-h-dvh font-sans;
   }
 
+  /* Selected text in the palette instead of the browser's blue. */
+  ::selection {
+    background-color: var(--glow);
+  }
+
   /* Visible keyboard focus everywhere (accessibility), but not on mouse click. */
   :focus-visible {
-    @apply outline-2 outline-offset-2 outline-brand-500;
+    @apply outline-2 outline-offset-2 outline-focus;
   }
 }
 

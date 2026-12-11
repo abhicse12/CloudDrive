@@ -1,5 +1,5 @@
-/** Ring + tint on selected items: one look for cards and rows. */
+/** Ring + tint on selected items: one look for cards and rows. Unselected = glass. */
 export const selectedStyle = (selected) =>
   selected
-    ? 'border-brand-500 bg-brand-50/70 ring-1 ring-brand-500 dark:bg-brand-500/10'
-    : 'border-border bg-surface hover:bg-surface-muted';
+    ? 'border-focus bg-primary/12 ring-1 ring-focus'
+    : 'glass hover:border-border-strong hover:shadow-glow';

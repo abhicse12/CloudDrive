@@ -4,6 +4,7 @@ import { ThemeToggle } from '../components/common/ThemeToggle.jsx';
 import { FileIcon } from '../components/files/FileIcon.jsx';
 import { categoryLook } from '../components/files/fileCategories.js';
 import { buttonClasses } from '../components/ui/buttonClasses.js';
+import { Card } from '../components/ui/Card.jsx';
 import { Logo } from '../components/ui/Logo.jsx';
 import { Spinner } from '../components/ui/Spinner.jsx';
 import { formatExpiry } from '../features/shares/shareFormat.js';
@@ -25,21 +26,26 @@ export function SharePage() {
   const { data, error, isLoading } = useGetPublicShareQuery(token);
 
   return (
-    <div className="flex min-h-dvh flex-col bg-surface-muted/40">
+    <div className="relative flex min-h-dvh flex-col overflow-hidden">
+      {/* Soft gold glow behind the card. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(36rem_26rem_at_50%_45%,rgb(209_164_80/0.25),transparent_70%)] dark:bg-[radial-gradient(36rem_26rem_at_50%_45%,rgb(209_164_80/0.14),transparent_70%)]"
+      />
       {/* React 19 moves these into <head>. */}
       <title>{data ? `${data.share.fileName} · CloudDrive` : 'Shared file · CloudDrive'}</title>
       <meta name="referrer" content="no-referrer" />
       <meta name="robots" content="noindex, nofollow" />
 
-      <header className="flex items-center justify-between px-4 py-4 sm:px-8">
+      <header className="relative flex items-center justify-between px-4 py-4 sm:px-8">
         <Link to="/" aria-label="CloudDrive home">
           <Logo />
         </Link>
         <ThemeToggle />
       </header>
 
-      <main className="grid flex-1 place-items-center px-4 py-10">
-        <div className="w-full max-w-md rounded-2xl border border-border bg-surface p-8 text-center shadow-sm">
+      <main className="relative grid flex-1 place-items-center px-4 py-10">
+        <Card className="w-full max-w-md p-8 text-center shadow-xl sm:p-10">
           {isLoading ? (
             <Spinner className="mx-auto size-6" label="Loading shared file" />
           ) : error ? (
@@ -47,10 +53,10 @@ export function SharePage() {
           ) : (
             <SharedFile token={token} share={data.share} />
           )}
-        </div>
+        </Card>
       </main>
 
-      <footer className="px-4 pb-8 text-center text-xs text-fg-subtle">
+      <footer className="relative px-4 pb-8 text-center text-xs text-fg-subtle">
         Shared with{' '}
         <Link to="/" className="font-medium text-fg-muted hover:text-fg">
           CloudDrive
@@ -64,8 +70,11 @@ export function SharePage() {
 function SharedFile({ token, share }) {
   return (
     <>
-      <FileIcon category={share.category} size="lg" className="mx-auto" />
-      <h1 className="mt-5 text-lg font-semibold tracking-tight wrap-break-word">
+      <FileIcon category={share.category} size="lg" className="mx-auto shadow-glow" />
+      <p className="mt-5 text-xs font-medium tracking-wide text-fg-subtle uppercase">
+        Someone shared a file with you
+      </p>
+      <h1 className="mt-1 text-xl font-semibold tracking-tight wrap-break-word">
         {share.fileName}
       </h1>
       <p className="mt-1 text-sm text-fg-muted">

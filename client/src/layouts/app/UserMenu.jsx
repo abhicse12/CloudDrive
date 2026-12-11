@@ -52,7 +52,7 @@ export function UserMenu() {
         aria-expanded={open}
         aria-controls={menuId}
         aria-label="Account menu"
-        className="grid size-9 place-items-center rounded-full bg-linear-to-br from-brand-500 to-accent-600 text-sm font-semibold text-white ring-offset-2 ring-offset-canvas transition hover:ring-2 hover:ring-brand-300"
+        className="grid size-9 place-items-center rounded-full bg-linear-to-br from-brand-600 to-accent-600 text-sm font-semibold text-white ring-offset-2 ring-offset-canvas transition hover:ring-2 hover:ring-brand-300"
       >
         {getInitials(user.name)}
       </button>
@@ -61,7 +61,7 @@ export function UserMenu() {
         <div
           id={menuId}
           role="menu"
-          className="absolute right-0 z-40 mt-2 w-64 overflow-hidden rounded-xl border border-border bg-surface shadow-lg"
+          className="absolute right-0 z-40 mt-2 w-64 overflow-hidden rounded-xl border border-border bg-popover shadow-lg"
         >
           <div className="border-b border-border px-4 py-3">
             <p className="flex items-center gap-2 truncate text-sm font-medium">

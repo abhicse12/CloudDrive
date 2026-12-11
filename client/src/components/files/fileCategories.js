@@ -2,7 +2,9 @@ import { File, FileArchive, FileAudio, FileImage, FileText, FileVideo, Folder } 
 
 /**
  * One table for how each category looks, used by file icons, filter chips and the
- * dashboard's usage bar, so "images are pink" everywhere. Order = display order.
+ * dashboard's usage bar, so "images are rose" everywhere.
+ * Muted tints (UI refresh): the hues stay distinct for recognition but sit calmly next to
+ * the gold palette; audio is orange so it doesn't read as the brand gold. Order = display order.
  * Categories come from the server (detected from file bytes), never from the name.
  */
 export const CATEGORIES = {
@@ -10,50 +12,50 @@ export const CATEGORIES = {
     label: 'Images',
     singular: 'Image',
     Icon: FileImage,
-    tile: 'bg-pink-50 text-pink-600 dark:bg-pink-500/15 dark:text-pink-300',
-    bar: 'bg-pink-500',
+    tile: 'bg-rose-100/70 text-rose-700 dark:bg-rose-300/10 dark:text-rose-200/90',
+    bar: 'bg-rose-400',
   },
   VIDEO: {
     label: 'Videos',
     singular: 'Video',
     Icon: FileVideo,
-    tile: 'bg-violet-50 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300',
-    bar: 'bg-violet-500',
+    tile: 'bg-violet-100/70 text-violet-700 dark:bg-violet-300/10 dark:text-violet-200/90',
+    bar: 'bg-violet-400',
   },
   AUDIO: {
     label: 'Audio',
     singular: 'Audio',
     Icon: FileAudio,
-    tile: 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300',
-    bar: 'bg-amber-500',
+    tile: 'bg-orange-100/70 text-orange-800 dark:bg-orange-300/10 dark:text-orange-200/90',
+    bar: 'bg-orange-400',
   },
   DOCUMENT: {
     label: 'Documents',
     singular: 'Document',
     Icon: FileText,
-    tile: 'bg-sky-50 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300',
-    bar: 'bg-sky-500',
+    tile: 'bg-sky-100/70 text-sky-800 dark:bg-sky-300/10 dark:text-sky-200/90',
+    bar: 'bg-sky-400',
   },
   ARCHIVE: {
     label: 'Archives',
     singular: 'Archive',
     Icon: FileArchive,
-    tile: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300',
-    bar: 'bg-emerald-500',
+    tile: 'bg-emerald-100/70 text-emerald-800 dark:bg-emerald-300/10 dark:text-emerald-200/90',
+    bar: 'bg-emerald-400',
   },
   OTHER: {
     label: 'Other',
     singular: 'File',
     Icon: File,
-    tile: 'bg-slate-100 text-slate-600 dark:bg-slate-500/15 dark:text-slate-300',
-    bar: 'bg-slate-400',
+    tile: 'bg-stone-200/60 text-stone-700 dark:bg-stone-300/10 dark:text-stone-200/90',
+    bar: 'bg-stone-400',
   },
 };
 
 export const FOLDER_LOOK = {
   label: 'Folder',
   Icon: Folder,
-  tile: 'bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300',
+  tile: 'bg-brand-200/45 text-brand-600 dark:bg-brand-400/10 dark:text-brand-300',
 };
 
 export const categoryLook = (category) => CATEGORIES[category] ?? CATEGORIES.OTHER;

@@ -53,7 +53,7 @@ export function MenuList({ items, onClose, id, labelledBy, className = '', style
       aria-labelledby={labelledBy}
       onKeyDown={onKeyDown}
       style={style}
-      className={`z-50 min-w-48 rounded-xl border border-border bg-surface p-1 shadow-lg ${className}`}
+      className={`z-50 min-w-48 rounded-xl border border-border bg-popover p-1 shadow-lg ${className}`}
     >
       {items.map((item, index) =>
         item.separator ? (

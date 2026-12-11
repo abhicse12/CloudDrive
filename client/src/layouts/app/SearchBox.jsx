@@ -46,7 +46,7 @@ export function SearchBox() {
         placeholder="Search your files"
         aria-label="Search your files"
         maxLength={100}
-        className="h-10 w-full rounded-lg border border-border bg-surface pr-9 pl-9 text-sm placeholder:text-fg-subtle focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+        className="h-10 w-full rounded-xl border border-border-strong bg-surface-muted pr-9 pl-9 text-sm transition-[border-color,box-shadow] duration-150 placeholder:text-fg-subtle focus:border-focus focus:ring-4 focus:ring-glow focus:outline-none [&::-webkit-search-cancel-button]:hidden"
       />
       {value && (
         <button

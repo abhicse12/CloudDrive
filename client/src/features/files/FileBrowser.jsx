@@ -197,7 +197,8 @@ export function FileBrowser({
                 <h2 id="folders-heading" className="mb-3 text-sm font-medium text-fg-muted">
                   Folders
                 </h2>
-                <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                {/* Wider than file cards: a folder card is a single row (checkbox, icon, name, menu). */}
+                <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {folderItems.map((folder) => (
                     <li key={folder.id} className="min-w-0">
                       <FolderCard

@@ -13,7 +13,7 @@ export function FolderCard({ folder, selected, selectionActive, handlers, menuIt
       onClick={handlers.onSelect}
       onDoubleClick={handlers.onOpen}
       onContextMenu={handlers.onContextMenu}
-      className={`group flex min-w-0 cursor-default items-center gap-2.5 rounded-xl border px-3 py-2 shadow-sm transition-colors select-none ${selectedStyle(selected)}`}
+      className={`group flex min-w-0 cursor-default items-center gap-2.5 rounded-xl border px-3 py-2 shadow-sm transition-[border-color,box-shadow,background-color] duration-200 select-none ${selectedStyle(selected)}`}
     >
       <SelectCheckbox
         name={folder.name}

@@ -5,7 +5,7 @@ import { formatBytes } from '../../utils/format.js';
 import { useGetStatsQuery } from './dashboardApi.js';
 
 /**
- * Storage card: one bar split by category (images pink, videos violet...) plus trash,
+ * Storage card: one bar split by category (images rose, videos violet...) plus trash,
  * then a legend with the exact sizes. The numbers come from /dashboard/stats, read in
  * one transaction on the server, so the parts always add up to "used".
  */

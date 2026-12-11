@@ -1,8 +1,11 @@
 import { useId } from 'react';
 
+// border-strong: the field's edge keeps 3:1 against the page (WCAG 1.4.11); the focus
+// ring is the theme's soft glow.
 const inputClasses =
-  'block h-10 w-full rounded-lg border bg-surface px-3 text-sm text-fg shadow-sm transition-colors ' +
-  'placeholder:text-fg-subtle focus:outline-none focus:ring-2 focus:ring-brand-500/30 ' +
+  'block h-10 w-full rounded-xl border bg-surface-muted px-3 text-sm text-fg shadow-sm ' +
+  'transition-[border-color,box-shadow] duration-150 ' +
+  'placeholder:text-fg-subtle focus:outline-none focus:ring-4 focus:ring-glow ' +
   'disabled:cursor-not-allowed disabled:opacity-60';
 
 /**
@@ -27,7 +30,7 @@ export function Input({ label, error, hint, className = '', ref, children, ...pr
           aria-invalid={error ? true : undefined}
           aria-describedby={message ? messageId : undefined}
           className={`${inputClasses} ${
-            error ? 'border-danger focus:border-danger' : 'border-border focus:border-brand-500'
+            error ? 'border-danger focus:border-danger' : 'border-border-strong focus:border-focus'
           } ${children ? 'pr-10' : ''}`}
           {...props}
         />
