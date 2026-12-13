@@ -10,9 +10,12 @@
 # To stop paying for the API: api_desired_count = 0 (see infra/README.md for teardown).
 
 locals {
+  # The version the deploy workflow put live (github.tf), unless given by hand.
+  image_tag = coalesce(var.image_tag, aws_ssm_parameter.image_tag.insecure_value)
+
   ecs_name      = "clouddrive-${var.environment}"
-  api_image     = "${aws_ecr_repository.this["clouddrive-api"].repository_url}:${var.image_tag}"
-  migrate_image = "${aws_ecr_repository.this["clouddrive-migrate"].repository_url}:${var.image_tag}"
+  api_image     = "${aws_ecr_repository.this["clouddrive-api"].repository_url}:${local.image_tag}"
+  migrate_image = "${aws_ecr_repository.this["clouddrive-migrate"].repository_url}:${local.image_tag}"
 
   # The JWT signing secret, like the database password, only goes through write-only
   # arguments. Bump to rotate (everyone gets logged out within the access-token lifetime).
@@ -95,9 +98,13 @@ resource "aws_ssm_parameter" "jwt_access_secret" {
 resource "aws_ecs_task_definition" "api" {
   family                   = "${local.ecs_name}-api"
   requires_compatibilities = ["FARGATE"]
-  network_mode             = "awsvpc" # each task gets its own network interface + security group
-  cpu                      = "256"    # 0.25 vCPU
-  memory                   = "512"    # MiB
+  # The deploy workflow adds versions of its own: compare with the newest one, not with the
+  # last one Terraform made.
+  track_latest = true
+
+  network_mode = "awsvpc" # each task gets its own network interface + security group
+  cpu          = "256"    # 0.25 vCPU
+  memory       = "512"    # MiB
 
   # Graviton (ARM64): ~20% cheaper than x86. The images must be built for linux/arm64.
   runtime_platform {
@@ -220,6 +227,7 @@ resource "aws_ecs_service" "api" {
 resource "aws_ecs_task_definition" "migrate" {
   family                   = "${local.ecs_name}-migrate"
   requires_compatibilities = ["FARGATE"]
+  track_latest             = true # see the API's
   network_mode             = "awsvpc"
   cpu                      = "256"
   memory                   = "512"

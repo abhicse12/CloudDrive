@@ -37,6 +37,7 @@ resource "aws_iam_role_policy" "jobs_task" {
 resource "aws_ecs_task_definition" "jobs" {
   family                   = local.jobs_name
   requires_compatibilities = ["FARGATE"]
+  track_latest             = true # see the API's (ecs.tf)
   network_mode             = "awsvpc"
   cpu                      = "256"
   memory                   = "512"
@@ -117,10 +118,14 @@ resource "aws_iam_role_policy" "jobs_scheduler" {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid       = "RunJobsTask"
-        Effect    = "Allow"
-        Action    = "ecs:RunTask"
-        Resource  = "arn:aws:ecs:${var.region}:${local.account_id}:task-definition/${local.jobs_name}:*"
+        Sid    = "RunJobsTask"
+        Effect = "Allow"
+        Action = "ecs:RunTask"
+        # With and without a version number: the schedule asks for the newest one.
+        Resource = [
+          "arn:aws:ecs:${var.region}:${local.account_id}:task-definition/${local.jobs_name}",
+          "arn:aws:ecs:${var.region}:${local.account_id}:task-definition/${local.jobs_name}:*",
+        ]
         Condition = { ArnEquals = { "ecs:cluster" = aws_ecs_cluster.main.arn } }
       },
       # propagate_tags below tags the new task, which ECS checks as a separate permission.
@@ -169,7 +174,9 @@ resource "aws_scheduler_schedule" "jobs" {
     role_arn = aws_iam_role.jobs_scheduler.arn
 
     ecs_parameters {
-      task_definition_arn = aws_ecs_task_definition.jobs.arn
+      # Without a version number: always the newest, so the deploy workflow doesn't have to
+      # touch the schedule.
+      task_definition_arn = aws_ecs_task_definition.jobs.arn_without_revision
       launch_type         = "FARGATE"
       task_count          = 1
       propagate_tags      = "TASK_DEFINITION"

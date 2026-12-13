@@ -37,6 +37,11 @@ output "jobs_task" {
   value       = aws_ecs_task_definition.jobs.family
 }
 
+output "github_role_arns" {
+  description = "Roles for .github/workflows/deploy.yml (role-to-assume)."
+  value       = { for name, role in aws_iam_role.github : name => role.arn }
+}
+
 output "app_url" {
   description = "The app's public URL (CloudFront)."
   value       = local.app_url
