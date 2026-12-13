@@ -59,7 +59,7 @@ export default defineConfig([
     rules: { 'no-unused-vars': ['error', { varsIgnorePattern: '^handler$' }] },
   },
   {
-    files: ['infra/live/functions/**/*.mjs'],
+    files: ['infra/live/functions/**/*.mjs', '.github/tests/**/*.mjs'],
     languageOptions: { globals: globals.node },
   },
 

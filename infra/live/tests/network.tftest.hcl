@@ -1,6 +1,9 @@
 # Guard rails for the network, checked on a PLAN: nothing is created in AWS.
 #   terraform -chdir=infra/live test
-# (Needs the AWS login: planning reads the account ID.)
+
+mock_provider "aws" {
+  source = "./tests/mocks"
+}
 
 variables {
   ses_sender_email = "test@example.com"

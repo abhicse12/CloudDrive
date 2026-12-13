@@ -7,6 +7,10 @@
 # overrides below give those resources fake, DISTINCT values: the asserts can then prove,
 # for example, that the API reads the API's DATABASE_URL and the migration the migration's.
 
+mock_provider "aws" {
+  source = "./tests/mocks"
+}
+
 variables {
   ses_sender_email = "test@example.com"
   image_tag        = "0123abc"
