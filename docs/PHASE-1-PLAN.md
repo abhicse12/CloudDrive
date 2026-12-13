@@ -1,7 +1,8 @@
 # CloudDrive — Phase 1: Planning & Architecture
 
-> Status: **Phases 1–7 built and committed. Phase 8 (AWS) in progress:** API running on ECS Fargate with RDS, not yet reachable (ALB next).
-> Plan written 2026-11-05 · Progress section last updated 2026-12-08
+> Status: **Phases 1–7 built and committed. Phase 8 (AWS) in progress: LIVE at https://d1hny9mjg573c.cloudfront.net**
+> (ECS Fargate + RDS + internal ALB + CloudFront, CSP enforced, gold "dark glass" UI). Next: Step 10 (jobs + alarms), then CI/CD.
+> Plan written 2026-11-05 · Progress section last updated 2026-12-11
 
 Contents
 
@@ -39,10 +40,12 @@ This section is the hand-off. A new session should read it first, then `README.m
 | 6B. Sharing & admin UI        | ✅ Done            | Share dialog, public `/s/:token` page, Shared page, Admin page. See §0.2b                            |
 | 7. Testing & optimisation     | ✅ Done            | IDOR sweep, quota concurrency, coverage, security review, EXPLAIN, frontend tidy-ups, OpenAPI. §0.2c |
 | **8. AWS deployment**         | 🚧 **In progress** | **Live** on CloudFront: S3, ECR, IAM, SES, VPC, RDS, ECS, internal ALB, CSP enforced. Next: §0.7     |
+| UI refresh (between 8 steps)  | ✅ Done, live      | "Champagne Gold" dark-glass design, PR #1 merged (`aba7cec`), deployed 2026-12-11. See §0.2d         |
 
 Tests: end of Phase 5 **220 server + 143 client**; end of Phase 6 **271 + 187**; end of Phase 7 **337 + 211**,
 all passing; lint and Prettier clean; production build OK. Coverage (lines): server **96.9%**, client **93.3%**.
-Phase 8 so far: client **213** (+ Zod/CSP test), 6 `terraform test` files, 3 CloudFront Function tests, Docker smoke test.
+Now (2026-12-11): **370 server + 251 client** (incl. 32 WCAG contrast checks and the upload session/timeout tests),
+6 `terraform test` files, 3 CloudFront Function tests, Docker smoke test; all passing.
 
 ### 0.2 Phase 5 steps and commits
 
@@ -114,6 +117,33 @@ Phase 7 ran in one go (the user waived per-step approval for this phase only; ev
 - Not fixed (accepted, see §0.6): `effect` ReDoS via the Prisma CLI, `minimatch` via ESLint, GET download counter,
   reusable 5-minute signed URLs, email enumeration at sign-up.
 
+### 0.2d Phase 8 and UI refresh commits (all pushed to `origin/main`)
+
+| Step                      | Commits                                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------------------ |
+| 1. Docker image           | `5a6fe34`, later `d64ce5c` (RDS CA certs), `cd0d33d` (Debian updates), `d497167` (VOLUMEs) |
+| 2. S3 storage provider    | `6478a09`                                                                                  |
+| 3. SES email provider     | `cefa2ee`                                                                                  |
+| 4. Terraform base         | `2de4aa6` (state bucket), `e25d18a` (files bucket, ECR, task role), `292c0c6` (SES)        |
+| 5–6. VPC, RDS             | `3c1f278`, `585102b`                                                                       |
+| 7–8. ECS, first deploy    | `ed7e11c`, `7aca4ba`                                                                       |
+| 9. ALB + CloudFront + SPA | `6cda34b`; fixes `d497167`, `a95270b` (Zod jitless); `9253f6d` (CSP enforced); `b4a6c09`   |
+| UI refresh (PR #1)        | `cda4a6c` (tokens), `eaa28ec` (components), `e2ac44c` (pages), merge `aba7cec`             |
+| Upload hang fix           | `49acbe9` (CloudFront HTTP/2 only), `3fea687` (client session check + no-answer timeout)   |
+
+**UI refresh in short** (design tokens in `client/src/index.css`, AA guard in `client/src/theme/contrast.test.js`):
+
+- Palette "Champagne Gold": `#5c3311 #a66b2e #d1a450 #f2d7a4 #fff5e1`, plus `#94602a` (`#a66b2e` darkened for AA
+  button/link text). Light canvas `#fff5e1`; dark canvas warm near-black `#0f0c08` with 25% brown glass.
+  Never use `#2e1a05`. Arctic Ice, Teal Ocean and a brown dark canvas were tried and rejected.
+- Tokens: `primary` / `primary-hover` / `on-primary` (AA text on buttons), `popover` (OPAQUE: menus, toasts, upload
+  tray), `glow`, `focus`, `border-strong` (inputs, 3:1), `danger-solid` (danger buttons). Utilities `glass` (blur:
+  cards, sidebar, modals only) and `lift` (hover lift + glow, off with reduced motion). `Card` component.
+- Pages: hero CSS radial glows + bright gold heading in dark; glass auth card; dark-glass login panel with gold
+  glow (light keeps the gradient); gold logo; softened file-type colours (audio = orange, not gold); gold storage
+  bar; full-page drop zone; upload progress toast; empty states; share page card.
+- Screenshots were taken with headless Chrome over the DevTools protocol (scratchpad scripts, not in git).
+
 ### 0.3 Running it locally
 
 ```bash
@@ -126,7 +156,10 @@ npm test                      # all tests (server tests use the test DB on 5433)
 - **Docker Desktop does not start by itself after a reboot.** If tests fail with
   `Can't reach database server at localhost:5433`, start Docker Desktop, then `docker compose up -d --wait`.
 - `server/.env` holds real local secrets and is git-ignored; `server/.env.example` lists every variable.
-- A local demo account exists in the dev database (its credentials are not stored in git).
+- A local demo account exists in the dev database (its credentials are not stored in git). Since 2026-12-11 it
+  holds DUMMY samples the user allowed for UI screenshots: folders "Sample Photos" and "Sample Projects", 8 files
+  `Sample-*` (zip, xlsx, mp4, png, docx, pdf, txt, mp3; a few KB each) and a 7-day share link of
+  `Sample-Report.pdf`. The user may delete them; never touch any other dev data.
 
 ### 0.4 How we work (the user's standing rules)
 
@@ -142,6 +175,11 @@ npm test                      # all tests (server tests use the test DB on 5433)
 - Commit prefixes: `feat(api)` / `fix(api)` for backend, `feat(client)` / `fix(client)` for frontend, `test`, `perf`,
   `docs`, `chore`. The user pushes; don't push.
 - Never read `server/.env`, never touch the dev database's data (use the test DB or a throwaway database).
+- AWS: show the exact command/plan and what it changes, then wait for an explicit "yes" for EACH change
+  (Terraform apply, image push, S3 deploy, run-task, deletes). A "yes" for one step doesn't cover the next.
+  Warn about hourly costs. If `aws` says the session expired, ask the user to run `aws login`.
+- UI work: phase by phase, screenshots (dark + light) and the user's choice before the next phase; WCAG AA,
+  `prefers-reduced-motion`, no CDN / Google Fonts / external assets (CSP), no heavy new libraries without asking.
 
 ### 0.5 Gotchas learned (save time)
 
@@ -232,6 +270,17 @@ npm test                      # all tests (server tests use the test DB on 5433)
   (edge test guards it), the client checks `/auth/me` (refreshing if needed) before an upload batch, and an
   upload fails if the server stays silent 2 min after the last byte. Reproduce such issues with headless Chrome
   (h3 by default, `--disable-quic` for h2), not curl.
+- **Translucent `bg-surface` (glass) under overlays shows the page through them**: menus, toasts and trays use the
+  opaque `bg-popover` token. Blur (`glass`) only on cards, the sidebar and modals.
+- When a colour pair changes, run `npm test -w client`: `client/src/theme/contrast.test.js` parses `index.css` and
+  checks every text/background pair for WCAG AA in both themes. White text on `#a66b2e` or on `#d1a450` fails.
+- On Windows, Python scripts that edit repo files must write with `newline=''`, or every line gets CRLF (the repo
+  and Prettier use LF). The Edit tool is fine.
+- Screenshots of the dev app (headless Chrome over CDP): log in through the real form, then move with in-app links.
+  A full page reload right after an API-only login went back to `/login` in dev (not investigated; production
+  login and refresh work).
+- Throttled-upload screenshots: going offline did NOT stop an upload already in flight (it finished and had to be
+  deleted). Close the browser while still throttled instead, then check the account's files through the API.
 
 ### 0.6 Known follow-ups and accepted risks
 
@@ -287,6 +336,13 @@ Still open:
   CVD/contrast for some pairs. Every chart that uses it therefore labels each category in text (kept in Phase 7).
 - The admin page was tested with unit tests and a production build only; the dev demo account isn't an admin, so
   check it in the browser with the seeded admin account.
+- UI refresh: the admin page, dashboard cards, settings and trash got the new tokens (colours, glass where they used
+  the shared styles) but no page-specific redesign; check them in the browser with the gold theme.
+- Upload hang fix (2026-12-11): verified with a headless 300 KB no-login upload (401 in ~50 ms over HTTP/2). The
+  user still has to confirm the real case in a browser: tab idle for 15+ min (access token expired), then upload
+  → `/auth/me` 401 → `/auth/refresh` 200 → `/auth/me` 200 → upload 201, sent once.
+- Dev only: a full page reload right after an API-only login went back to `/login` (seen in headless Chrome,
+  maybe the StrictMode `getMe` abort). Not investigated.
 
 ### 0.7 Where to continue: Phase 8 (AWS deployment)
 
@@ -323,14 +379,44 @@ It's the main learning phase, so it goes in **small sub-steps, each explained an
 - Browser end-to-end check passed (user, 2026-12-10, incognito): register/login, upload, preview, download,
   rename, delete/restore, share link, theme reload, no CSP violations. `curl`: `/api/health/ready` 200 (DB + S3),
   security headers on every page, `http` `/api/*` → 403, direct S3 → 403, assets `immutable`.
+- **2026-12-11:** client IP behind CloudFront + ALB verified (§0.6). UI refresh merged and deployed (§0.2d).
+  Upload hang found and fixed: CloudFront now serves **HTTP/2 only** (`49acbe9`, applied) and the client checks the
+  session before uploading + fails uploads the server never answers (`3fea687`, deployed). §0.5 has the story.
+- **What runs in AWS right now** (ap-south-1, account 278582032095):
+  - CloudFront `EJYNX5R80ACZR` → `https://d1hny9mjg573c.cloudfront.net`, HTTP/2 only, CSP enforced.
+  - SPA bucket `clouddrive-spa-dev-<account>`: build of `3fea687` (entry `assets/index-uh1ec9K0.js`).
+  - ECS service `clouddrive-dev-api`: 1 ARM64 task, image `d497167`, task definition `clouddrive-dev-api:3`.
+    (Images in ECR: `d497167` and the rollback `cd0d33d`.)
+  - RDS `clouddrive-dev` (private), internal ALB, files bucket, SES (sandbox), 3 SSM parameters, log group.
+  - The user said "keep everything running, I work daily": no scale-down for now.
 - **Hourly costs are running** (RDS ~$0.021/h, API task + public IP ~$0.012/h, ALB ~$0.024/h: ~$45/month).
   Stop when idle: `-var api_desired_count=0` and `aws rds stop-db-instance`; the ALB can't be stopped, only
   removed (see `infra/README.md`).
-- **Next (each a small approved sub-step):** background jobs as one
-  EventBridge-scheduled task + CloudWatch alarms; CI/CD with GitHub OIDC (no access keys); custom domain (ACM,
-  HTTPS on the ALB hop, TLS 1.2 minimum); a teardown drill; the `cross-spawn` chore (mid-December 2026).
+- **Deploy recipes** (each needs the user's "yes"): API image → `infra/README.md` (build + push with the commit SHA
+  tag, then `terraform apply -var image_tag=<sha>`; plans use `-var image_tag=d497167` until a new image exists).
+  Web app → `npm run build`, then the two `aws s3 sync` commands + invalidation in `infra/README.md`.
 
-1. Inspect the workspace, then propose the Phase 8 step plan and **wait for approval**. Suggested order:
+**Start of the next session (checklist).**
+
+1. Read this §0 (you are here), then `git status` / `git log origin/main -1` (everything up to `3fea687` is pushed).
+2. Start Docker Desktop, `docker compose up -d --wait`; check whether the user's `npm run dev` is already running.
+3. Before any AWS command: ask the user to run `aws login`, check with `aws sts get-caller-identity`.
+4. Ask the user whether the idle-tab upload check (§0.6) passed in the browser.
+
+**Next (each a small, approved sub-step, in this order).**
+
+1. **Step 10: background jobs + alarms.** Today the jobs run inside the API task (`JOBS_ENABLED=true`). Plan: one
+   EventBridge Scheduler rule → a one-off ECS task (same image, command override to run the jobs once),
+   `JOBS_ENABLED=false` on the web task; CloudWatch alarms (5xx on the ALB, unhealthy targets, ECS task count,
+   RDS CPU / free storage, maybe a billing alarm) → an SNS e-mail topic. Show cost and the plan first.
+2. **CI/CD with GitHub Actions + OIDC** (no access keys): lint + both test suites (Postgres service) + build on
+   every PR; on `main`: build/push the ARM64 image, `terraform plan` (apply stays manual), S3 deploy. Least-
+   privilege IAM role trusted only for this repo/branch.
+3. Custom domain (ACM, HTTPS on the ALB hop, TLS 1.2 minimum) — optional, needs a domain.
+4. Teardown drill (`terraform destroy` order, state bucket last) — when the user wants.
+5. `cross-spawn` chore (mid-December 2026, §0.6), ESLint `minimatch` upgrade.
+
+6. Inspect the workspace, then propose the Phase 8 step plan and **wait for approval**. Suggested order:
    1. **Dockerfile** (multi-stage, non-root, `npm ci --omit=dev`, healthcheck on `/api/health`) + local `docker run`.
    2. **`S3StorageProvider`** (same interface as `LocalStorageProvider`: upload, download, delete, getMetadata,
       checkHealth, getSignedUrl via S3 pre-signed URLs; `STORAGE_DRIVER=s3` already removes `/api/storage`).
@@ -340,16 +426,16 @@ It's the main learning phase, so it goes in **small sub-steps, each explained an
       Block Public Access, SSE) → VPC + security groups → RDS (private subnets) → ECR/ECS Fargate + ALB →
       CloudFront (`/` → SPA bucket, `/api/*` → ALB) + ACM + Route 53 → CloudWatch logs/alarms → Secrets Manager.
    5. **CI/CD** (GitHub Actions): lint, both test suites with a Postgres service, build, push image, deploy.
-2. Production settings the code already enforces or expects: `NODE_ENV=production`, `COOKIE_SECURE=true` (enables
+7. Production settings the code already enforces or expects: `NODE_ENV=production`, `COOKIE_SECURE=true` (enables
    the `__Host-` CSRF cookie), `BCRYPT_ROUNDS>=12`, `EMAIL_PROVIDER` not `console`, `TRUST_PROXY=2` behind CloudFront + ALB
    (rate limits use the client IP), `CORS_ORIGINS` and `APP_URL` = the real domain.
-3. Phase 8 items from §0.6: a **shared rate-limit store** (ElastiCache/Redis) once there is more than one task;
+8. Phase 8 items from §0.6: a **shared rate-limit store** (ElastiCache/Redis) once there is more than one task;
    **background jobs** as one scheduled task (EventBridge → ECS task or Lambda), `JOBS_ENABLED=false` on the web
    tasks; **ALB/CloudFront access logs** contain share tokens (restrict + expire those buckets, or strip paths);
    run **migrations** as a one-off task with `prisma migrate deploy` (no `.env` file exists there);
    re-run **`server/perf/run.sh`** against an RDS copy (never production data) and compare with `docs/PERFORMANCE.md`;
    CloudFront `Referrer-Policy: no-referrer` on `/s/*` is done (Step 9).
-4. Keep the working rules in §0.4 and the gotchas in §0.5.
+9. Keep the working rules in §0.4 and the gotchas in §0.5.
 
 ---
 
