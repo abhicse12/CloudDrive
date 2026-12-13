@@ -1,0 +1,150 @@
+# Every check the project has, on each pull request and on main.
+#
+# This repository is public, so a pull request can come from anyone and may contain any
+# code. That's safe here because nothing in this file has access to anything: a read-only
+# token, no secrets, no AWS. Keep it that way, and never use the `pull_request_target`
+# trigger (it would run a stranger's code with our permissions). The rules are enforced by
+# .github/tests/workflows.test.mjs.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the outdated run. Runs on main always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Same Node.js as production (server/Dockerfile, NODE_VERSION).
+  NODE_VERSION: 24.12.0
+  TERRAFORM_VERSION: 1.17.2
+  CHECKPOINT_DISABLE: '1' # no update checks by Prisma and Terraform
+
+jobs:
+  web:
+    name: Lint, format, web app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm test -w client
+      - run: npm run build
+
+  server:
+    name: Server tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Same database as docker-compose.yml's db-test (the tests' default URL points at it).
+    # The password protects nothing: the database lives only as long as this job.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: clouddrive
+          POSTGRES_PASSWORD: clouddrive_test_password
+          POSTGRES_DB: clouddrive_test
+        ports:
+          - 127.0.0.1:5433:5432
+        options: >-
+          --tmpfs /var/lib/postgresql/data
+          --health-cmd "pg_isready -U clouddrive -d clouddrive_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Generate the Prisma client
+        run: npm run db:generate -w server
+        env:
+          # Only has to look like a URL: generating reads the schema, not the database.
+          DATABASE_URL: postgresql://build:build@localhost:5432/build
+      - run: npm test -w server
+
+  images:
+    name: Docker images (ARM64)
+    # A real ARM machine, like production (Graviton). Free for public repositories.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start the test database
+        run: docker compose up -d --wait db-test
+      - name: Build both images and try them out
+        run: bash server/docker/smoke-test.sh
+
+  infra:
+    name: Terraform and CloudFront function
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - run: npm ci
+      - name: CloudFront function and workflow rules
+        run: npm run test:infra
+      - run: terraform fmt -check -recursive infra
+      # No backend: CI never touches the real state. The tests mock AWS.
+      - name: Validate and test infra/live
+        working-directory: infra/live
+        run: |
+          terraform init -backend=false -input=false -lockfile=readonly
+          terraform validate
+          terraform test
+      - name: Validate infra/bootstrap
+        working-directory: infra/bootstrap
+        run: |
+          terraform init -backend=false -input=false -lockfile=readonly
+          terraform validate
+
+  # The one check that branch protection requires, so jobs can be added or renamed above
+  # without touching the GitHub settings. A skipped or cancelled job counts as a failure.
+  ci-ok:
+    name: CI passed
+    if: always()
+    needs: [web, server, images, infra]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job must have succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done

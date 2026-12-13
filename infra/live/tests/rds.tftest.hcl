@@ -3,6 +3,10 @@
 # (Subnet IDs aren't known in a plan from empty state; that the DB uses only the private
 # subnets, and that no password reached the state, are verified after apply.)
 
+mock_provider "aws" {
+  source = "./tests/mocks"
+}
+
 variables {
   ses_sender_email = "test@example.com"
   image_tag        = "0123abc"

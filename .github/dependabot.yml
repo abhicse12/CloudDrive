@@ -1,0 +1,17 @@
+# The workflows use actions pinned to a full commit SHA (a tag can be moved to other code).
+# Dependabot opens a pull request when a newer version exists. npm packages are still
+# updated by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Wait a week: a hijacked release is usually noticed by then.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
+    commit-message:
+      prefix: chore(ci)

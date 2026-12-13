@@ -86,6 +86,7 @@ Run from the project root:
 | `npm run test:coverage`          | Tests with coverage reports (`server/coverage`, `client/coverage`)          |
 | `bash server/perf/run.sh setup`  | Query performance check on a throwaway database (see `docs/PERFORMANCE.md`) |
 | `npm run build`                  | Production build of the web app (`client/dist`)                             |
+| `npm run test:infra`             | Tests for the CloudFront function and the GitHub Actions security rules     |
 | `npm run lint` / `lint:fix`      | Check / auto-fix code quality issues                                        |
 | `npm run format`                 | Format all files with Prettier                                              |
 | `npm run db:up` / `db:down`      | Start / stop the PostgreSQL containers                                      |

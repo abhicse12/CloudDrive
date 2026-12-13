@@ -70,10 +70,14 @@ SES_TEST_FROM=you@example.com npm run test:ses -w server   # sends one email to 
 ## Daily use
 
 ```sh
-terraform -chdir=infra/live test     # guard rails (tests/*.tftest.hcl), on a plan: creates nothing
+terraform -chdir=infra/live test     # guard rails (tests/*.tftest.hcl), AWS is mocked: no login needed, creates nothing
 terraform -chdir=infra/live plan  -var image_tag=$(git rev-parse --short HEAD)   # read-only: shows what would change
 terraform -chdir=infra/live apply -var image_tag=$(git rev-parse --short HEAD)   # only after reviewing the plan
 ```
+
+After a provider upgrade, record the checksums for Linux too, or CI fails at `terraform init`:
+`terraform -chdir=infra/live providers lock -platform=windows_amd64 -platform=linux_amd64 -platform=linux_arm64`
+(same for `infra/bootstrap`).
 
 If `aws login` credentials aren't picked up by Terraform, export short-lived ones for
 the current terminal only (nothing is written to disk):

@@ -3,6 +3,10 @@
 #   terraform -chdir=infra/live test
 # (Why the overrides: see ecs.tftest.hcl.)
 
+mock_provider "aws" {
+  source = "./tests/mocks"
+}
+
 variables {
   ses_sender_email = "test@example.com"
   image_tag        = "0123abc"
