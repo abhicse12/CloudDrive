@@ -1,8 +1,8 @@
 # CloudDrive — Phase 1: Planning & Architecture
 
 > Status: **Phases 1–7 built and committed. Phase 8 (AWS) in progress: LIVE at https://d1hny9mjg573c.cloudfront.net**
-> (ECS Fargate + RDS + internal ALB + CloudFront, CSP enforced, gold "dark glass" UI). Next: Step 10 (jobs + alarms), then CI/CD.
-> Plan written 2026-11-05 · Progress section last updated 2026-12-11
+> (ECS Fargate + RDS + internal ALB + CloudFront, CSP enforced, gold "dark glass" UI, hourly jobs task, alarms by email). Next: CI/CD.
+> Plan written 2026-11-05 · Progress section last updated 2026-12-13
 
 Contents
 
@@ -29,23 +29,23 @@ This section is the hand-off. A new session should read it first, then `README.m
 
 ### 0.1 Status by phase
 
-| Phase                         | Status             | What exists                                                                                          |
-| ----------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------- |
-| 1. Planning                   | ✅ Done            | This document                                                                                        |
-| 2. Backend foundation         | ✅ Done            | Workspaces, Express 5, Prisma 7 + migrations, Docker Postgres, health checks, Vitest                 |
-| 3+4. Auth + frontend (merged) | ✅ Done            | Cookie JWT + rotating refresh sessions, CSRF, rate limits; React app, auth pages, landing, settings  |
-| 5A. Core backend (B1–B6)      | ✅ Done            | Storage layer, folders, uploads, file actions, trash + jobs, dashboard API                           |
-| 5B. Core frontend (U1–U6)     | ✅ Done            | My Files, uploads, selection/menus/move/rename, preview/download, Trash page, dashboard              |
-| 6A. Sharing & admin backend   | ✅ Done            | Share links (owner + public), admin users/stats. See §0.2b                                           |
-| 6B. Sharing & admin UI        | ✅ Done            | Share dialog, public `/s/:token` page, Shared page, Admin page. See §0.2b                            |
-| 7. Testing & optimisation     | ✅ Done            | IDOR sweep, quota concurrency, coverage, security review, EXPLAIN, frontend tidy-ups, OpenAPI. §0.2c |
-| **8. AWS deployment**         | 🚧 **In progress** | **Live** on CloudFront: S3, ECR, IAM, SES, VPC, RDS, ECS, internal ALB, CSP enforced. Next: §0.7     |
-| UI refresh (between 8 steps)  | ✅ Done, live      | "Champagne Gold" dark-glass design, PR #1 merged (`aba7cec`), deployed 2026-12-11. See §0.2d         |
+| Phase                         | Status             | What exists                                                                                                     |
+| ----------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------- |
+| 1. Planning                   | ✅ Done            | This document                                                                                                   |
+| 2. Backend foundation         | ✅ Done            | Workspaces, Express 5, Prisma 7 + migrations, Docker Postgres, health checks, Vitest                            |
+| 3+4. Auth + frontend (merged) | ✅ Done            | Cookie JWT + rotating refresh sessions, CSRF, rate limits; React app, auth pages, landing, settings             |
+| 5A. Core backend (B1–B6)      | ✅ Done            | Storage layer, folders, uploads, file actions, trash + jobs, dashboard API                                      |
+| 5B. Core frontend (U1–U6)     | ✅ Done            | My Files, uploads, selection/menus/move/rename, preview/download, Trash page, dashboard                         |
+| 6A. Sharing & admin backend   | ✅ Done            | Share links (owner + public), admin users/stats. See §0.2b                                                      |
+| 6B. Sharing & admin UI        | ✅ Done            | Share dialog, public `/s/:token` page, Shared page, Admin page. See §0.2b                                       |
+| 7. Testing & optimisation     | ✅ Done            | IDOR sweep, quota concurrency, coverage, security review, EXPLAIN, frontend tidy-ups, OpenAPI. §0.2c            |
+| **8. AWS deployment**         | 🚧 **In progress** | **Live** on CloudFront: S3, ECR, IAM, SES, VPC, RDS, ECS, internal ALB, CSP enforced, jobs + alarms. Next: §0.7 |
+| UI refresh (between 8 steps)  | ✅ Done, live      | "Champagne Gold" dark-glass design, PR #1 merged (`aba7cec`), deployed 2026-12-11. See §0.2d                    |
 
 Tests: end of Phase 5 **220 server + 143 client**; end of Phase 6 **271 + 187**; end of Phase 7 **337 + 211**,
 all passing; lint and Prettier clean; production build OK. Coverage (lines): server **96.9%**, client **93.3%**.
-Now (2026-12-11): **370 server + 251 client** (incl. 32 WCAG contrast checks and the upload session/timeout tests),
-6 `terraform test` files, 3 CloudFront Function tests, Docker smoke test; all passing.
+Now (2026-12-13): **378 server + 251 client** (incl. 32 WCAG contrast checks and the upload session/timeout tests),
+9 `terraform test` runs in 5 files, 3 CloudFront Function tests, Docker smoke test; all passing.
 
 ### 0.2 Phase 5 steps and commits
 
@@ -117,7 +117,7 @@ Phase 7 ran in one go (the user waived per-step approval for this phase only; ev
 - Not fixed (accepted, see §0.6): `effect` ReDoS via the Prisma CLI, `minimatch` via ESLint, GET download counter,
   reusable 5-minute signed URLs, email enumeration at sign-up.
 
-### 0.2d Phase 8 and UI refresh commits (all pushed to `origin/main`)
+### 0.2d Phase 8 and UI refresh commits
 
 | Step                      | Commits                                                                                    |
 | ------------------------- | ------------------------------------------------------------------------------------------ |
@@ -130,6 +130,7 @@ Phase 7 ran in one go (the user waived per-step approval for this phase only; ev
 | 9. ALB + CloudFront + SPA | `6cda34b`; fixes `d497167`, `a95270b` (Zod jitless); `9253f6d` (CSP enforced); `b4a6c09`   |
 | UI refresh (PR #1)        | `cda4a6c` (tokens), `eaa28ec` (components), `e2ac44c` (pages), merge `aba7cec`             |
 | Upload hang fix           | `49acbe9` (CloudFront HTTP/2 only), `3fea687` (client session check + no-answer timeout)   |
+| 10. Jobs + alarms         | `e43bb55` (one-off jobs run), `f6cca68` (Terraform: schedule, 7 alarms, budget)            |
 
 **UI refresh in short** (design tokens in `client/src/index.css`, AA guard in `client/src/theme/contrast.test.js`):
 
@@ -281,6 +282,16 @@ npm test                      # all tests (server tests use the test DB on 5433)
   login and refresh work).
 - Throttled-upload screenshots: going offline did NOT stop an upload already in flight (it finished and had to be
   deleted). Close the browser while still throttled instead, then check the account's files through the API.
+- **A container's temp folder is private**: the scheduled jobs task can't clean the API's `tmp-uploads`. So
+  `cleanupTempFiles` (`LOCAL_JOBS`) always runs in the API; `JOBS_ENABLED=false` only moves the `SHARED_JOBS` out.
+- The `jobs_run_succeeded` event in `server/src/jobs/runOnce.js` is what the `jobs-not-running` alarm counts.
+  Rename it only together with the metric filter in `alarms.tf` (a `terraform test` compares them).
+- **AWS Budgets and credits:** a budget that leaves credits out alerts on usage; one that includes them shows ~$0.
+  The FORECAST ignores future credits either way, so a forecast alert on a credits-included budget always fires.
+- `terraform test -filter=tests/x.tftest.hcl` matches nothing on Windows and still says "Success! 0 passed":
+  run the whole suite, and read the count.
+- New CloudWatch alarms with `ok_actions` send one "OK" email each when created (INSUFFICIENT_DATA → OK).
+- SNS topics for alarms: don't encrypt with the AWS-managed `aws/sns` key, CloudWatch can't publish through it.
 
 ### 0.6 Known follow-ups and accepted risks
 
@@ -308,7 +319,13 @@ Accepted in the Phase 7 security review (with the reason):
 
 Still open:
 
-- Background jobs run inside the API process; with several servers they move to one scheduled task (Phase 8).
+- Jobs task: the first live run (2026-12-13) had nothing to delete, so its `s3:DeleteObject` permission is proven by
+  tests only. Check the `purgeTrash` result in the `jobs/` log streams once 30-day-old trash exists.
+- One jobs run handles at most 500 stale uploads, 100 trashed folders and 500 trashed files, now hourly (it was every
+  15 minutes). Loop until empty if the app grows.
+- **Credits:** Free plan, $132.51 left on 2026-12-13, at ~$45/month enough until about mid-March 2027; the plan itself
+  expires on 2027-05-03. Decide before then (reminder: **1 March 2027**): upgrade to the Paid plan or tear down.
+  Check what happens to a Free-plan account without credits in the Billing console. No budget warns about this.
 - Folder download (ZIP) is not supported; Download is offered for files only.
 - The client-side quota pre-check can be slightly pessimistic near the limit (the server is authoritative).
 - `publicShareLimiter` / `publicDownloadLimiter` (like every other limiter) use an in-memory store: with several
@@ -338,9 +355,9 @@ Still open:
   check it in the browser with the seeded admin account.
 - UI refresh: the admin page, dashboard cards, settings and trash got the new tokens (colours, glass where they used
   the shared styles) but no page-specific redesign; check them in the browser with the gold theme.
-- Upload hang fix (2026-12-11): verified with a headless 300 KB no-login upload (401 in ~50 ms over HTTP/2). The
-  user still has to confirm the real case in a browser: tab idle for 15+ min (access token expired), then upload
-  → `/auth/me` 401 → `/auth/refresh` 200 → `/auth/me` 200 → upload 201, sent once.
+- Upload hang fix (2026-12-11): verified with a headless 300 KB no-login upload (401 in ~50 ms over HTTP/2), and
+  **confirmed by the user in a browser on 2026-12-13: PASS** (upload worked from a tab idle for 15+ min, after the
+  access token had expired).
 - Dev only: a full page reload right after an API-only login went back to `/login` (seen in headless Chrome,
   maybe the StrictMode `getMe` abort). Not investigated.
 
@@ -374,7 +391,7 @@ It's the main learning phase, so it goes in **small sub-steps, each explained an
   `TRUST_PROXY=2`; the CloudFront URL is the only production origin. CloudFront first needed AWS Support's
   account verification (§0.5). Fixes found by the end-to-end check: uploads hit EACCES on Fargate (`d497167`,
   Dockerfile `VOLUME`), and Zod's eval probe triggered a CSP report (`a95270b`, jitless). CSP then switched from
-  report-only to **enforced**. Running image `d497167` (task definition `clouddrive-dev-api:3`); `cd0d33d` stays
+  report-only to **enforced**. Image at that point: `d497167` (task definition `clouddrive-dev-api:3`); `cd0d33d` stays
   in ECR as a rollback image.
 - Browser end-to-end check passed (user, 2026-12-10, incognito): register/login, upload, preview, download,
   rename, delete/restore, share link, theme reload, no CSP violations. `curl`: `/api/health/ready` 200 (DB + S3),
@@ -382,33 +399,40 @@ It's the main learning phase, so it goes in **small sub-steps, each explained an
 - **2026-12-11:** client IP behind CloudFront + ALB verified (§0.6). UI refresh merged and deployed (§0.2d).
   Upload hang found and fixed: CloudFront now serves **HTTP/2 only** (`49acbe9`, applied) and the client checks the
   session before uploading + fails uploads the server never answers (`3fea687`, deployed). §0.5 has the story.
+- **Step 10 (applied 2026-12-13): background jobs + alarms.**
+  - `jobs.tf`: EventBridge schedule `clouddrive-dev-jobs` (minute 10 of every hour) → one ECS task, same image,
+    `node src/run-jobs.js`. First scheduled run: exit code 0, about 40 s.
+  - `alarms.tf`: 7 alarms → SNS topic `clouddrive-dev-alerts` → email (confirmed), on failure and on recovery.
+    Test alarm on `api-5xx` (2026-12-13): ALARM, then OK by itself after ~100 s; both emails arrived.
+  - `api_desired_count=0` also pauses the schedule and mutes `api-down`, `alb-5xx` and `jobs-not-running`.
+  - Budgets: `clouddrive-dev-monthly-usage` ($60, ignores credits, Terraform) and "My Monthly Cost Budget" ($5,
+    includes credits = real money only, made by hand, actual-cost alerts only). "My budget 10" was deleted.
+  - Browser check on the new image passed (user): login, upload, image preview.
 - **What runs in AWS right now** (ap-south-1, account 278582032095):
   - CloudFront `EJYNX5R80ACZR` → `https://d1hny9mjg573c.cloudfront.net`, HTTP/2 only, CSP enforced.
   - SPA bucket `clouddrive-spa-dev-<account>`: build of `3fea687` (entry `assets/index-uh1ec9K0.js`).
-  - ECS service `clouddrive-dev-api`: 1 ARM64 task, image `d497167`, task definition `clouddrive-dev-api:3`.
-    (Images in ECR: `d497167` and the rollback `cd0d33d`.)
+  - ECS service `clouddrive-dev-api`: 1 ARM64 task, image `e43bb55`, task definition `clouddrive-dev-api:4`.
+    (Images in ECR: `e43bb55` and the rollbacks `d497167`, `cd0d33d`.)
+  - Jobs: task definition `clouddrive-dev-jobs:1`, started hourly by the schedule (~$0.22/month).
   - RDS `clouddrive-dev` (private), internal ALB, files bucket, SES (sandbox), 3 SSM parameters, log group.
   - The user said "keep everything running, I work daily": no scale-down for now.
 - **Hourly costs are running** (RDS ~$0.021/h, API task + public IP ~$0.012/h, ALB ~$0.024/h: ~$45/month).
   Stop when idle: `-var api_desired_count=0` and `aws rds stop-db-instance`; the ALB can't be stopped, only
   removed (see `infra/README.md`).
 - **Deploy recipes** (each needs the user's "yes"): API image → `infra/README.md` (build + push with the commit SHA
-  tag, then `terraform apply -var image_tag=<sha>`; plans use `-var image_tag=d497167` until a new image exists).
+  tag, then `terraform apply -var image_tag=<sha>`; plans use `-var image_tag=e43bb55` until a new image exists).
   Web app → `npm run build`, then the two `aws s3 sync` commands + invalidation in `infra/README.md`.
 
 **Start of the next session (checklist).**
 
-1. Read this §0 (you are here), then `git status` / `git log origin/main -1` (everything up to `3fea687` is pushed).
+1. Read this §0 (you are here), then `git status` / `git log origin/main -1` (the user pushes; check for unpushed commits).
 2. Start Docker Desktop, `docker compose up -d --wait`; check whether the user's `npm run dev` is already running.
 3. Before any AWS command: ask the user to run `aws login`, check with `aws sts get-caller-identity`.
-4. Ask the user whether the idle-tab upload check (§0.6) passed in the browser.
+4. ~~Idle-tab upload check~~: passed on 2026-12-13 (§0.6).
 
 **Next (each a small, approved sub-step, in this order).**
 
-1. **Step 10: background jobs + alarms.** Today the jobs run inside the API task (`JOBS_ENABLED=true`). Plan: one
-   EventBridge Scheduler rule → a one-off ECS task (same image, command override to run the jobs once),
-   `JOBS_ENABLED=false` on the web task; CloudWatch alarms (5xx on the ALB, unhealthy targets, ECS task count,
-   RDS CPU / free storage, maybe a billing alarm) → an SNS e-mail topic. Show cost and the plan first.
+1. ~~Step 10: background jobs + alarms~~: done on 2026-12-13 (see above).
 2. **CI/CD with GitHub Actions + OIDC** (no access keys): lint + both test suites (Postgres service) + build on
    every PR; on `main`: build/push the ARM64 image, `terraform plan` (apply stays manual), S3 deploy. Least-
    privilege IAM role trusted only for this repo/branch.
@@ -430,8 +454,8 @@ It's the main learning phase, so it goes in **small sub-steps, each explained an
    the `__Host-` CSRF cookie), `BCRYPT_ROUNDS>=12`, `EMAIL_PROVIDER` not `console`, `TRUST_PROXY=2` behind CloudFront + ALB
    (rate limits use the client IP), `CORS_ORIGINS` and `APP_URL` = the real domain.
 8. Phase 8 items from §0.6: a **shared rate-limit store** (ElastiCache/Redis) once there is more than one task;
-   **background jobs** as one scheduled task (EventBridge → ECS task or Lambda), `JOBS_ENABLED=false` on the web
-   tasks; **ALB/CloudFront access logs** contain share tokens (restrict + expire those buckets, or strip paths);
+   ~~background jobs as one scheduled task~~ (Step 10);
+   **ALB/CloudFront access logs** contain share tokens (restrict + expire those buckets, or strip paths);
    run **migrations** as a one-off task with `prisma migrate deploy` (no `.env` file exists there);
    re-run **`server/perf/run.sh`** against an RDS copy (never production data) and compare with `docs/PERFORMANCE.md`;
    CloudFront `Referrer-Policy: no-referrer` on `/s/*` is done (Step 9).
