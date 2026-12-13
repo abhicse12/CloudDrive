@@ -85,6 +85,7 @@ echo "▶ run the API (read-only root; writable: /tmp, tmp-uploads, storage-data
 # NODE_ENV=test: reads no .env file, JSON logs, no prod-only rules (local storage, console email).
 docker run -d --name "$NAME" "${RO_API[@]}" --network "$NET" -p "127.0.0.1:$PORT:4000" \
   "${COMMON[@]}" -e NODE_ENV=test -e LOG_LEVEL=info \
+  -e JOBS_ENABLED=false \
   -e CORS_ORIGINS="$BASE" -e APP_URL="$BASE" "$API" >/dev/null
 for _ in $(seq 1 60); do
   status=$(docker inspect "$NAME" --format '{{.State.Health.Status}}')
@@ -122,6 +123,14 @@ curl -s "$BASE$URL" -o back.txt
 cmp -s hello.txt back.txt || fail "downloaded bytes differ"
 pass "signed download returns the exact bytes"
 cd - >/dev/null
+
+echo "▶ scheduled jobs (same image, other command: node src/run-jobs.js)"
+docker logs "$NAME" 2>&1 | grep -q '"jobs":\["cleanupTempFiles"\]' || fail "JOBS_ENABLED=false: the API should only clean its temp files"
+pass "the API only cleans its own temp files (JOBS_ENABLED=false)"
+docker run --rm "${RO_API[@]}" --network "$NET" "${COMMON[@]}" -e NODE_ENV=test -e LOG_LEVEL=info \
+  "$API" node src/run-jobs.js >"$WORK/jobs.log" 2>&1 || { cat "$WORK/jobs.log"; fail "the jobs run failed"; }
+grep -q '"event":"jobs_run_succeeded"' "$WORK/jobs.log" || { cat "$WORK/jobs.log"; fail "no success event"; }
+pass "jobs run once with a read-only root, exit code 0"
 
 echo "▶ graceful stop"
 docker stop -t 15 "$NAME" >/dev/null

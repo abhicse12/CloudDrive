@@ -1,15 +1,19 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
+import { logger } from '../src/config/logger.js';
 import { prisma } from '../src/config/prisma.js';
 import { cleanupStaleUploads } from '../src/jobs/cleanupStaleUploads.js';
 import { cleanupTempFiles } from '../src/jobs/cleanupTempFiles.js';
 import { purgeAuthRecords } from '../src/jobs/purgeAuthRecords.js';
 import { purgeTrash } from '../src/jobs/purgeTrash.js';
-import { JOBS, startJobs } from '../src/jobs/scheduler.js';
+import { runOnce } from '../src/jobs/runOnce.js';
+import { jobsForApi, LOCAL_JOBS, SHARED_JOBS, startJobs } from '../src/jobs/scheduler.js';
 import { resetRateLimits } from '../src/middleware/rateLimits.js';
 import { storage } from '../src/storage/index.js';
 import { resetDb } from './helpers/db.js';
@@ -109,7 +113,11 @@ describe('purgeTrash', () => {
   it('keeps items younger than the retention period', async () => {
     await trashSomething();
 
-    expect(await purgeTrash({ now: later(29 * DAY_MS) })).toEqual({ folders: 0, files: 0 });
+    expect(await purgeTrash({ now: later(29 * DAY_MS) })).toEqual({
+      folders: 0,
+      files: 0,
+      failed: 0,
+    });
     expect(await prisma.file.count()).toBe(2);
   });
 
@@ -119,7 +127,7 @@ describe('purgeTrash', () => {
 
     const result = await purgeTrash({ now: later(31 * DAY_MS) });
 
-    expect(result).toEqual({ folders: 1, files: 2 });
+    expect(result).toEqual({ folders: 1, files: 2, failed: 0 });
     expect(await prisma.folder.count()).toBe(0);
     expect((await prisma.file.findMany()).map((f) => f.id)).toEqual([active.id]);
     expect(await storageUsed()).toBe(SAMPLES.text.length);
@@ -173,25 +181,112 @@ describe('purgeAuthRecords', () => {
   });
 });
 
+/** Fake jobs that record the order they ran in. */
+function fakeJobs(calls) {
+  return {
+    broken: async () => {
+      calls.push('broken');
+      throw new Error('boom');
+    },
+    fine: async () => {
+      calls.push('fine');
+      return { removed: 1 };
+    },
+  };
+}
+
 describe('scheduler', () => {
   it('keeps running the other jobs when one fails, and stops cleanly', async () => {
-    const original = { ...JOBS };
     const calls = [];
-    JOBS.cleanupStaleUploads = async () => {
-      calls.push('a');
-      throw new Error('boom');
-    };
-    JOBS.cleanupTempFiles = async () => calls.push('b');
-    JOBS.purgeTrash = async () => calls.push('c');
-    JOBS.purgeAuthRecords = async () => calls.push('d');
-
-    try {
-      const stop = startJobs({ firstRunMs: 1, intervalMs: 60 * 60 * 1000 });
-      await vi.waitFor(() => expect(calls).toHaveLength(4));
-      await stop();
-      expect(calls).toEqual(['a', 'b', 'c', 'd']);
-    } finally {
-      Object.assign(JOBS, original);
-    }
+    const stop = startJobs({
+      jobs: fakeJobs(calls),
+      firstRunMs: 1,
+      intervalMs: 60 * 60 * 1000,
+    });
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    await stop();
+    expect(calls).toEqual(['broken', 'fine']);
   });
+
+  it('runs every job in the API by default, only the temp file cleanup with JOBS_ENABLED=false', () => {
+    expect(Object.keys(jobsForApi(true)).sort()).toEqual([
+      'cleanupStaleUploads',
+      'cleanupTempFiles',
+      'purgeAuthRecords',
+      'purgeTrash',
+    ]);
+    // Each container's temp folder is private: a separate task could never clean it.
+    expect(Object.keys(jobsForApi(false))).toEqual(['cleanupTempFiles']);
+  });
+
+  it('gives every job to exactly one of the two places', () => {
+    expect(Object.keys(SHARED_JOBS).filter((name) => name in LOCAL_JOBS)).toEqual([]);
+  });
+});
+
+describe('runOnce (the scheduled task)', () => {
+  it('returns 0 and logs the success event that the CloudWatch alarm counts', async () => {
+    const info = vi.spyOn(logger, 'info');
+    expect(await runOnce()).toBe(0);
+    expect(info).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'jobs_run_succeeded' }),
+      expect.any(String),
+    );
+  });
+
+  it('returns 1 without the success event when a job throws, after running the others', async () => {
+    const info = vi.spyOn(logger, 'info');
+    const error = vi.spyOn(logger, 'error');
+    const calls = [];
+    expect(await runOnce({ jobs: fakeJobs(calls) })).toBe(1);
+    expect(calls).toEqual(['broken', 'fine']);
+    expect(error).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'jobs_run_failed', failedJobs: ['broken'] }),
+      expect.any(String),
+    );
+    expect(info).not.toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'jobs_run_succeeded' }),
+      expect.any(String),
+    );
+  });
+
+  it('returns 1 when storage refuses to delete an item from the trash', async () => {
+    const id = (await uploadOne(alice, SAMPLES.pdf, 'old.pdf')).id;
+    await prisma.file.update({ where: { id }, data: { deletedAt: ago(31 * DAY_MS) } });
+    vi.spyOn(storage, 'delete').mockRejectedValue(new Error('AccessDenied'));
+
+    expect(await runOnce()).toBe(1);
+    // The row stays, so the next run can try again.
+    expect(await prisma.file.count({ where: { id } })).toBe(1);
+  });
+
+  it('gives up on a job that hangs', async () => {
+    expect(await runOnce({ jobs: { hang: () => new Promise(() => {}) }, timeoutMs: 20 })).toBe(1);
+  });
+});
+
+describe('src/run-jobs.js (a real process)', () => {
+  const run = (extraEnv = {}) =>
+    promisify(execFile)(process.execPath, ['src/run-jobs.js'], {
+      env: { ...process.env, NODE_ENV: 'test', LOG_LEVEL: 'info', ...extraEnv },
+      timeout: 25_000,
+    });
+
+  it('runs the shared jobs, then exits by itself with code 0', async () => {
+    const row = await pipelineRow({ status: 'UPLOADING', createdAt: ago(2 * HOUR_MS) });
+    const { stdout } = await run();
+    const lines = stdout.trim().split('\n').map(JSON.parse);
+
+    expect(lines.map((line) => line.job).filter(Boolean)).toEqual(Object.keys(SHARED_JOBS));
+    expect(lines.at(-1).event).toBe('jobs_run_succeeded');
+    expect(await prisma.file.count({ where: { id: row.id } })).toBe(0);
+  }, 30_000);
+
+  it('exits with code 1 when the database is unreachable', async () => {
+    const failure = run({ DATABASE_URL: 'postgresql://nobody:x@127.0.0.1:1/none' });
+    await expect(failure).rejects.toMatchObject({
+      code: 1,
+      stdout: expect.stringContaining('"event":"jobs_run_failed"'),
+    });
+  }, 30_000);
 });

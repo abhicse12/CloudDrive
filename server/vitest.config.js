@@ -38,8 +38,8 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.js'],
-      // Prisma's generated client and the process entry point (listen + signals).
-      exclude: ['src/generated/**', 'src/server.js'],
+      // Prisma's generated client and the process entry points (listen, signals, exit).
+      exclude: ['src/generated/**', 'src/server.js', 'src/run-jobs.js'],
       reporter: ['text-summary', 'text', 'html', 'json-summary'],
     },
   },

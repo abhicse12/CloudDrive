@@ -92,6 +92,7 @@ Run from the project root:
 | `npm run db:migrate -w server`   | Create + apply a migration after changing `schema.prisma`                   |
 | `npm run db:seed -w server`      | Create (or promote) the admin user from `ADMIN_*` settings                  |
 | `npm run db:studio -w server`    | Browse data in Prisma Studio (localhost:5555)                               |
+| `npm run jobs -w server`         | Run the shared cleanup jobs once and exit (AWS does this on a schedule)     |
 
 ## Docker image (API)
 
@@ -160,7 +161,7 @@ refuses to start if any value is missing or invalid. See
 | `MAX_FILE_SIZE_MB`                    | `100`                   | Largest single file                                    |
 | `MAX_FILES_PER_UPLOAD`                | `20`                    | Files per upload request                               |
 | `TRASH_RETENTION_DAYS`                | `30`                    | Trash is emptied automatically after this              |
-| `JOBS_ENABLED`                        | `true`                  | Run background cleanup jobs in the API process         |
+| `JOBS_ENABLED`                        | `true`                  | `false`: only temp files; `run-jobs.js` does the rest  |
 | `ADMIN_EMAIL` / `_NAME` / `_PASSWORD` | -                       | Used only by `db:seed`                                 |
 
 ## Project structure

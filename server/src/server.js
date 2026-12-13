@@ -2,7 +2,7 @@ import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { prisma } from './config/prisma.js';
-import { startJobs } from './jobs/scheduler.js';
+import { jobsForApi, startJobs } from './jobs/scheduler.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -12,8 +12,8 @@ const server = app.listen(env.PORT, () => {
   logger.info(`CloudDrive API listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
 });
 
-// Cleanup jobs (stale uploads, trash purge, temp files, old sessions).
-const stopJobs = env.JOBS_ENABLED ? startJobs() : async () => {};
+// Cleanup jobs: all of them, or only this container's temp files (JOBS_ENABLED=false).
+const stopJobs = startJobs({ jobs: jobsForApi(env.JOBS_ENABLED) });
 
 server.on('error', (err) => {
   logger.fatal({ err }, 'Server failed to start');

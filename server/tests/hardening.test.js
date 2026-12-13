@@ -124,7 +124,7 @@ describe('cleanup keeps going when one item fails', () => {
 
     const result = await purgeTrash({ now: later() });
 
-    expect(result.files).toBe(1);
+    expect(result).toMatchObject({ files: 1, failed: 1 });
     expect(await exists('file', fine.id)).toBe(false);
     // Kept (and still charged) so the next run can retry; nothing half-deleted.
     expect(await exists('file', broken.id)).toBe(true);
@@ -146,7 +146,8 @@ describe('cleanup keeps going when one item fails', () => {
 
     const result = await purgeTrash({ now: later() });
 
-    expect(result.folders).toBe(1);
+    // 2 failures: Alice's folder, then the file inside it, which is also tried on its own.
+    expect(result).toMatchObject({ folders: 1, failed: 2 });
     expect(await exists('folder', bobFolder)).toBe(false);
     expect(await exists('folder', aliceFolder)).toBe(true);
   });
