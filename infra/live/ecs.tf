@@ -1,6 +1,7 @@
 # ECS on Fargate: AWS runs our containers without any server for us to manage.
 #
 #   cluster ── service "api" (keeps 1 API task running, replaces it if it dies)
+#          ├── task definition "jobs" (started every hour by a schedule: jobs.tf)
 #          └── task definition "migrate" (run by hand once per deploy, BEFORE the new API)
 #
 # Costs (ap-south-1, ARM64, 0.25 vCPU / 0.5 GB): ~$0.0073/hour per task (~$5.30/month),
@@ -38,7 +39,8 @@ locals {
     AWS_REGION     = var.region
     EMAIL_PROVIDER = "ses"
     EMAIL_FROM     = var.ses_sender_email
-    JOBS_ENABLED   = "true"
+    # The shared cleanup jobs run as their own scheduled task (jobs.tf).
+    JOBS_ENABLED = "false"
   }
 
   # Same as the Dockerfile HEALTHCHECK (ECS ignores that one and needs its own).

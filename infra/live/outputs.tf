@@ -32,6 +32,11 @@ output "migrate_task" {
   }
 }
 
+output "jobs_task" {
+  description = "For running the background jobs by hand with `aws ecs run-task` (network: same as migrate_task)."
+  value       = aws_ecs_task_definition.jobs.family
+}
+
 output "app_url" {
   description = "The app's public URL (CloudFront)."
   value       = local.app_url

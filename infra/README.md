@@ -40,11 +40,13 @@ In PowerShell, write `backend.hcl` with `| Out-File -Encoding ascii infra/live/b
 | `alb.tf`             | **internal** ALB in the private subnets (no public IP), HTTP :80 only from CloudFront's VPC-origin security group; target group (task IPs, :4000, health `/api/health`); no access logs (share tokens)                                                                                                                                                                                                                                                    | **$0.0239/hour (~$17.45/month)** + $0.008 per LCU-hour (tiny)                                                  |
 | `cloudfront.tf`      | distribution `https://<id>.cloudfront.net`: `/api/*` → ALB via VPC origin (no cache, all viewer headers except Host), `/*` and `/s/*` → app bucket via OAC; SPA routing function; security headers (HSTS, nosniff, DENY, Referrer-Policy; `no-referrer` on `/s/*`), CSP **enforced**; no access logs                                                                                                                                                      | always-free tier: 1 TB, 10M requests, 2M function calls per month                                              |
 | `spa.tf`             | private bucket `clouddrive-spa-dev-<account-id>` for `client/dist`, readable only by our distribution                                                                                                                                                                                                                                                                                                                                                     | ~$0 (a few MB)                                                                                                 |
+| `jobs.tf`            | hourly cleanup jobs: EventBridge schedule `clouddrive-dev-jobs` (minute 10) → one ECS task from the API image running `node src/run-jobs.js`; task role that can only delete under `users/*`; scheduler role that can only start this task                                                                                                                                                                                                                | ~$0.22/month                                                                                                   |
+| `alarms.tf`          | SNS topic `clouddrive-dev-alerts` → email to `ses_sender_email`; 7 CloudWatch alarms (API 5xx, ALB 5xx, API down, API memory, DB CPU, DB storage, jobs not running) that email on failure and on recovery; $60/month budget that ignores credits                                                                                                                                                                                                          | $0 in the free tier (10 alarms, 10 custom metrics), otherwise ~$1/month                                        |
 
 **`rds.tf`, `ecs.tf` and `alb.tf` have hourly costs** (~$45/month together). When not in use: stop the API with `-var api_desired_count=0` and the database with `aws rds stop-db-instance --db-instance-identifier clouddrive-dev` (AWS starts it again after 7 days). `force_destroy` (bucket) and `force_delete` (ECR) are on for this dev
 stack, so `destroy` also deletes stored files and images.
 
-Every plan/apply needs `-var image_tag=<git SHA>`: the image both task definitions run
+Every plan/apply needs `-var image_tag=<git SHA>`: the image every task definition runs
 (immutable ECR tags, never `latest`).
 
 Before the first plan, create `infra/live/terraform.tfvars` (gitignored):
@@ -54,6 +56,9 @@ ses_sender_email = "you@example.com"   # a Gmail/Outlook address; Yahoo senders 
 ```
 
 After `apply`, click the verification link AWS emails to that address (check spam too).
+The alarm topic sends a second link ("AWS Notification - Subscription Confirmation"): no alarm
+reaches you until you click it. With `api_desired_count=0` the jobs and the alarms about the
+API being away are paused.
 
 Check the provider against the real bucket (your own login; leaves nothing behind):
 

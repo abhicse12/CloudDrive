@@ -5,7 +5,7 @@ variable "region" {
 }
 
 variable "ses_sender_email" {
-  description = "Verified SES sender address (EMAIL_FROM). Set it in the gitignored terraform.tfvars."
+  description = "Verified SES sender address (EMAIL_FROM); alarm and budget emails go there too. Set it in the gitignored terraform.tfvars."
   type        = string
 
   validation {

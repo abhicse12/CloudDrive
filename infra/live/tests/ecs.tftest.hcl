@@ -72,10 +72,10 @@ run "ecs_guard_rails" {
 
   # ─── cost ───
   assert {
-    condition = alltrue([for td in [aws_ecs_task_definition.api, aws_ecs_task_definition.migrate] :
+    condition = alltrue([for td in [aws_ecs_task_definition.api, aws_ecs_task_definition.migrate, aws_ecs_task_definition.jobs] :
       td.cpu == "256" && td.memory == "512" && one(td.runtime_platform).cpu_architecture == "ARM64"
     ])
-    error_message = "Cost guard: both tasks are ARM64 with 0.25 vCPU / 0.5 GB (or change this test on purpose)."
+    error_message = "Cost guard: all tasks are ARM64 with 0.25 vCPU / 0.5 GB (or change this test on purpose)."
   }
 
   assert {
@@ -85,7 +85,7 @@ run "ecs_guard_rails" {
 
   # ─── containers ───
   assert {
-    condition = alltrue([for td in [aws_ecs_task_definition.api, aws_ecs_task_definition.migrate] :
+    condition = alltrue([for td in [aws_ecs_task_definition.api, aws_ecs_task_definition.migrate, aws_ecs_task_definition.jobs] :
       alltrue([for c in jsondecode(td.container_definitions) :
         c.readonlyRootFilesystem == true && c.privileged == false && c.user == "node" &&
         c.linuxParameters.capabilities.drop == ["ALL"] && length(c.linuxParameters.capabilities.add) == 0
@@ -95,7 +95,7 @@ run "ecs_guard_rails" {
   }
 
   assert {
-    condition = alltrue([for td in [aws_ecs_task_definition.api, aws_ecs_task_definition.migrate] :
+    condition = alltrue([for td in [aws_ecs_task_definition.api, aws_ecs_task_definition.migrate, aws_ecs_task_definition.jobs] :
       alltrue([for c in jsondecode(td.container_definitions) :
         endswith(c.image, ":${var.image_tag}") && length(regexall(":latest$", c.image)) == 0
       ])
@@ -105,7 +105,7 @@ run "ecs_guard_rails" {
 
   # ─── secrets ───
   assert {
-    condition = alltrue([for td in [aws_ecs_task_definition.api, aws_ecs_task_definition.migrate] :
+    condition = alltrue([for td in [aws_ecs_task_definition.api, aws_ecs_task_definition.migrate, aws_ecs_task_definition.jobs] :
       alltrue([for c in jsondecode(td.container_definitions) :
         length(setintersection(
           toset([for e in c.environment : e.name]),
@@ -141,10 +141,10 @@ run "ecs_guard_rails" {
   assert {
     condition = (
       { for e in one(jsondecode(aws_ecs_task_definition.api.container_definitions)).environment : e.name => e.value
-      if contains(["NODE_ENV", "COOKIE_SECURE", "STORAGE_DRIVER", "EMAIL_PROVIDER", "TRUST_PROXY"], e.name) } ==
-      { NODE_ENV = "production", COOKIE_SECURE = "true", STORAGE_DRIVER = "s3", EMAIL_PROVIDER = "ses", TRUST_PROXY = "2" }
+      if contains(["NODE_ENV", "COOKIE_SECURE", "STORAGE_DRIVER", "EMAIL_PROVIDER", "TRUST_PROXY", "JOBS_ENABLED"], e.name) } ==
+      { NODE_ENV = "production", COOKIE_SECURE = "true", STORAGE_DRIVER = "s3", EMAIL_PROVIDER = "ses", TRUST_PROXY = "2", JOBS_ENABLED = "false" }
     )
-    error_message = "The API runs with production settings: S3, SES, secure cookies, two trusted proxies (CloudFront + ALB)."
+    error_message = "The API runs with production settings: S3, SES, secure cookies, two trusted proxies (CloudFront + ALB), shared jobs left to the scheduled task."
   }
 
   # ─── permissions ───
