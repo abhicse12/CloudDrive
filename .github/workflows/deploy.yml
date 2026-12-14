@@ -1,0 +1,150 @@
+# Deploys main to AWS. Every merge runs:
+#
+#   ci → web (build the app) ┐
+#      → build (plan, images) ┴→ deploy (waits for the owner's Approve)
+#
+# Only what changed since the LIVE version is deployed; if nothing did (docs, infra), the
+# run ends after "build" without asking for approval. Terraform never runs here.
+#
+# Rollback: Actions → Deploy → Run workflow → the image tag of an earlier API version.
+#
+# No access keys: the two jobs with `id-token: write` get a one-hour AWS login through OIDC
+# (infra/live/github.tf). They must never run npm packages or other code from the internet
+# outside Docker; that's why the web app is built in a job of its own.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rollback_tag:
+        description: 'Roll back the API to this image tag (7 characters, e.g. e43bb55)'
+        required: true
+        type: string
+
+run-name: ${{ inputs.rollback_tag && format('Roll back API to {0}', inputs.rollback_tag) || '' }}
+
+permissions:
+  contents: read
+
+# One deploy at a time, and a started one is never cancelled. A run waiting for Approve
+# counts as running: approve or reject it before the next one (or a rollback) can start.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_VERSION: 24.12.0 # same as ci.yml and server/Dockerfile
+  AWS_REGION: ap-south-1
+  AWS_ACCOUNT_ID: '278582032095' # not a secret
+
+jobs:
+  ci:
+    name: CI
+    # A rollback brings back an image that was checked before: no need to wait.
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/ci.yml
+
+  web:
+    name: Build the web app
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Build with the version baked in
+        run: VITE_APP_VERSION="${GITHUB_SHA::7}" npm run build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-app
+          path: client/dist
+          if-no-files-found: error
+          retention-days: 30 # as long as a run can wait for Approve
+
+  build:
+    name: Plan and images
+    needs: ci
+    # Only main: the AWS role refuses every other branch anyway.
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
+      (needs.ci.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-24.04-arm # builds the ARM64 images natively
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      needed: ${{ steps.plan.outputs.needed }}
+    env:
+      COMMIT: ${{ github.sha }}
+      ROLLBACK_TAG: ${{ inputs.rollback_tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the plan compares with the live commit
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/clouddrive-dev-gha-build
+          allowed-account-ids: ${{ env.AWS_ACCOUNT_ID }}
+      - name: What will change?
+        id: plan
+        run: node .github/scripts/deploy.mjs plan
+      - name: Build, push and scan the images
+        if: steps.plan.outputs.images == 'true'
+        run: node .github/scripts/deploy.mjs images
+
+  deploy:
+    name: Deploy
+    needs: [web, build]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.needed == 'true' &&
+      (needs.web.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    # Waits here for the required reviewer.
+    environment:
+      name: production
+      url: https://d1hny9mjg573c.cloudfront.net
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55 # the AWS login lasts an hour
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      COMMIT: ${{ github.sha }}
+      ROLLBACK_TAG: ${{ inputs.rollback_tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: github.event_name == 'push'
+        with:
+          name: web-app
+          path: client/dist
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/clouddrive-dev-gha-deploy
+          allowed-account-ids: ${{ env.AWS_ACCOUNT_ID }}
+      - name: Migrations, API, jobs, web app, checks
+        run: node .github/scripts/deploy.mjs deploy

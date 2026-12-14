@@ -22,6 +22,12 @@ describe('GET /api/health (liveness)', () => {
     expect(res.body).toMatchObject({ success: true, data: { status: 'ok' } });
   });
 
+  it('says which version is running', async () => {
+    const res = await request(app).get('/api/health');
+
+    expect(res.body.data.version).toBe('dev'); // images carry their git commit instead
+  });
+
   it('sets security headers and hides the framework', async () => {
     const res = await request(app).get('/api/health');
 

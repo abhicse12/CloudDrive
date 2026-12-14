@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 
 // Jobs that may ask GitHub for an identity token (and with it, an AWS role), as
 // "file/job". Everything else must not be able to.
-const MAY_USE_OIDC = [];
+const MAY_USE_OIDC = ['deploy.yml/build', 'deploy.yml/deploy'];
+
+const usesOidc = (text) => /id-token:\s*write\b/.test(text);
 
 /** One workflow: its text without comments, the part before `jobs:`, and each job's text. */
 export function parse(file, source) {
@@ -69,5 +71,33 @@ export const RULES = {
     // "$(...)". Such values must go through `env:`.
     const scripts = text.matchAll(/^( *)(?:- )?run:(.*(?:\n(?:\1 {2,}.*|\s*))*)/gm);
     for (const [, , script] of scripts) assert.doesNotMatch(script, /\$\{\{/, file);
+  },
+
+  'no GitHub secrets: there are no keys to store'({ file, text }) {
+    assert.doesNotMatch(text, /\bsecrets\b/, file);
+  },
+
+  'workflows with AWS access never run for pull requests'({ file, text, head }) {
+    if (usesOidc(text)) assert.doesNotMatch(head, /pull_request/, file);
+  },
+
+  'workflows with AWS access run one at a time and are never cancelled'({ file, text, head }) {
+    if (!usesOidc(text)) return;
+    assert.match(head, /^concurrency:\n {2}group: \S+\n {2}cancel-in-progress: false$/m, file);
+    assert.doesNotMatch(text, /cancel-in-progress: true/, file);
+  },
+
+  'jobs with AWS access never run npm packages'({ file, jobs }) {
+    // A hijacked package could use the job's AWS login. (Inside `docker build` it can't.)
+    for (const [name, job] of Object.entries(jobs)) {
+      if (usesOidc(job)) assert.doesNotMatch(job, /\b(npm|npx|yarn|pnpm)\b/, `${file}: ${name}`);
+    }
+  },
+
+  'only the approved environment gets the deploy role'({ file, jobs }) {
+    for (const [name, job] of Object.entries(jobs)) {
+      if (!job.includes('gha-deploy')) continue;
+      assert.match(job, /^ {4}environment:\n {6}name: production$/m, `${file}: ${name}`);
+    }
   },
 };

@@ -1,4 +1,5 @@
-# Every check the project has, on each pull request and on main.
+# Every check the project has: on each pull request, and again on main before a deploy
+# (deploy.yml calls this file).
 #
 # This repository is public, so a pull request can come from anyone and may contain any
 # code. That's safe here because nothing in this file has access to anything: a read-only
@@ -9,13 +10,13 @@ name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
 
-# A new push to a pull request cancels the outdated run. Runs on main always finish.
+# A new push to a pull request cancels the outdated run. Called by deploy.yml, the group is
+# that run's own, so nothing is cancelled.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true

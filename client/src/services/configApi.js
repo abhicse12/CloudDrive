@@ -14,10 +14,12 @@ export const configApi = baseApi.injectEndpoints({
       query: () => ({ url: '/config' }),
       keepUnusedDataFor: 3600,
     }),
+    /** The API's liveness answer, used for its version (a git commit). */
+    getHealth: build.query({ query: () => ({ url: '/health' }) }),
   }),
 });
 
-export const { useGetConfigQuery } = configApi;
+export const { useGetConfigQuery, useGetHealthQuery } = configApi;
 
 /** Current limits from the cache (for non-component code such as the upload queue). */
 export const selectConfig = (state) =>

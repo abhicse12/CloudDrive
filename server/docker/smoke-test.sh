@@ -40,7 +40,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "▶ build"
-docker build -q -f server/Dockerfile -t "$API" . >/dev/null
+docker build -q -f server/Dockerfile --build-arg APP_VERSION=abc1234 -t "$API" . >/dev/null
 docker build -q -f server/Dockerfile --target migrate -t "$MIGRATE" . >/dev/null
 pass "images built ($(docker image inspect "$API" --format '{{.Size}}' | awk '{printf "%d MB", $1/1024/1024}') API)"
 
@@ -99,6 +99,9 @@ docker exec "$NAME" sh -c 'touch /app/server/x 2>/dev/null' && fail "the root fi
 pass "root filesystem is read-only (only the mounted folders are writable)"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/health/ready")" = 200 ] || fail "/api/health/ready is not 200"
 pass "/api/health/ready: database + storage OK"
+version=$(curl -s "$BASE/api/health" | node -pe 'JSON.parse(require("fs").readFileSync(0)).data.version')
+[ "$version" = abc1234 ] || fail "/api/health reports version '$version', not the one it was built with"
+pass "/api/health: reports the version of the build"
 
 echo "▶ a real request flow"
 cd "$WORK"
