@@ -127,6 +127,10 @@ RUN mkdir -p server/storage-data server/tmp-uploads \
 VOLUME ["/tmp", "/app/server/tmp-uploads"]
 USER node
 WORKDIR /app/server
+# The git commit, shown by GET /api/health. Part of the image, not of the task definition,
+# so it always describes the code that is really running. Last, so it busts no other layer.
+ARG APP_VERSION=dev
+ENV APP_VERSION=$APP_VERSION
 EXPOSE 4000
 # Docker's own health check (docker ps shows "healthy"). ECS and the ALB use their own
 # checks against the same endpoint. No curl in slim images: Node's fetch does the job.

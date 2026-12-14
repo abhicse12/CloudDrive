@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { env } from '../config/env.js';
 import { prisma } from '../config/prisma.js';
 import { storage } from '../storage/index.js';
 import { AppError } from '../utils/AppError.js';
@@ -12,6 +13,7 @@ healthRouter.get('/', (_req, res) => {
     success: true,
     data: {
       status: 'ok',
+      version: env.APP_VERSION, // which commit is live (the deploy checks it too)
       uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
     },

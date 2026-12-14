@@ -2,6 +2,7 @@ import { useSelector } from 'react-redux';
 import { StorageMeter } from '../components/common/StorageMeter.jsx';
 import { ThemeToggle } from '../components/common/ThemeToggle.jsx';
 import { selectCurrentUser } from '../features/auth/authSlice.js';
+import { AppVersion } from '../features/settings/AppVersion.jsx';
 import { PasswordForm } from '../features/settings/PasswordForm.jsx';
 import { ProfileForm } from '../features/settings/ProfileForm.jsx';
 import { SettingsSection } from '../features/settings/SettingsSection.jsx';
@@ -77,6 +78,12 @@ export function SettingsPage() {
             <div className="flex items-center justify-between gap-4">
               <dt className="text-fg-muted">Member since</dt>
               <dd className="font-medium">{dateFormat.format(new Date(user.createdAt))}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-fg-muted">Version</dt>
+              <dd className="text-xs text-fg-muted">
+                <AppVersion />
+              </dd>
             </div>
           </dl>
         </SettingsSection>

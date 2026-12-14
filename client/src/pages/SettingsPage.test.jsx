@@ -24,7 +24,8 @@ const renderSettings = () =>
 const section = (name) => screen.getByRole('region', { name });
 const type = (scope, label, value) =>
   fireEvent.change(within(scope).getByLabelText(label), { target: { value } });
-const apiCalls = (calls) => calls.filter((c) => c.key !== 'GET /auth/csrf');
+const BACKGROUND = ['GET /auth/csrf', 'GET /health'];
+const apiCalls = (calls) => calls.filter((c) => !BACKGROUND.includes(c.key));
 
 describe('Profile', () => {
   it('enables Save only after a change, then updates the user everywhere', async () => {
@@ -111,5 +112,24 @@ describe('Storage', () => {
 
     expect(within(storage).getByText('1 GB')).toBeTruthy();
     expect(within(storage).getByText('4 GB')).toBeTruthy();
+  });
+});
+
+describe('Version', () => {
+  it('shows the web app and API versions', async () => {
+    mockApi({
+      'GET /health': () => ({ data: { data: { status: 'ok', version: 'abc1234' } } }),
+    });
+    renderSettings();
+
+    expect(await within(section('Account')).findByText('abc1234')).toBeTruthy();
+    expect(within(section('Account')).getByText('dev')).toBeTruthy(); // this is not a release build
+  });
+
+  it('copes with an API that reports no version (older releases)', async () => {
+    mockApi({ 'GET /health': () => ({ data: { data: { status: 'ok' } } }) });
+    renderSettings();
+
+    expect(await within(section('Account')).findByText('unknown')).toBeTruthy();
   });
 });

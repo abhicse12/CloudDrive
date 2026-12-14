@@ -22,6 +22,11 @@ const serverPath = z
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  // Git commit of this build, baked into the Docker image (server/Dockerfile). Public.
+  APP_VERSION: z
+    .string()
+    .regex(/^[\w.-]{1,40}$/)
+    .default('dev'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 
   DATABASE_URL: z.url({

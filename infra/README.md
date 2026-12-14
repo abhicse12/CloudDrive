@@ -90,6 +90,40 @@ aws configure export-credentials --format powershell | Invoke-Expression
 
 ## Deploy a new version
 
+Merging a pull request into `main` deploys it (`.github/workflows/deploy.yml`):
+
+1. CI runs again on `main`, the web app is built, and "Plan and images" shows on the run's
+   page what will change. Images are pushed to ECR only if the API changed. If nothing
+   changed (docs, infra), the run ends here.
+2. The run waits for **Review deployments → production → Approve**.
+3. It then runs the migrations (only if there are new ones), replaces the API, checks
+   `/api/health/ready` and the version, updates the hourly jobs, and uploads the web app.
+   Any failure stops the rest. "Re-run failed jobs" continues with what is missing.
+
+**What is live?** `GET /api/health` → `version`, and the app → Settings → Account → Version.
+The two can differ: only the part that changed is replaced.
+
+**Roll back the API:** Actions → Deploy → Run workflow (branch `main`) → an earlier image tag
+(`aws ecr describe-images --repository-name clouddrive-api`). The tag's format, its commit
+and the images in ECR are checked before anything changes, and it needs Approve too. Then
+revert the bad commit on `main`, or the next deploy brings it back. Migrations are never
+undone, so a migration must always keep working with the previous version of the API. To roll
+back the web app, revert the commit on `main`.
+
+Only one run at a time: a run waiting for Approve blocks the next one, also a rollback.
+Reject it to let the rollback start.
+
+**Terraform** is still applied by hand, BEFORE merging code that needs it (new settings, a
+changed inline script in `client/index.html`). It takes the live image tag from SSM, so plans
+need no `-var image_tag`. After a FAILED deploy, a plan can show task definition changes:
+fix or repeat the deploy first.
+
+### By hand (if GitHub Actions is not available)
+
+Afterwards, tell the workflow and Terraform what is live:
+`aws ssm put-parameter --overwrite --name /clouddrive/dev/deployed/image-tag --value $TAG`
+(and `.../web-version` after a web app upload).
+
 Migrations run as a one-off task BEFORE the new API version starts. The images must be
 built for ARM64 (the tasks run on Graviton).
 
@@ -109,10 +143,10 @@ Build flags:
   the latest Debian security fixes instead of a cached layer.
 
 ```sh
-TAG=$(git rev-parse --short HEAD)          # commit first: the tag must match the code
+TAG=$(git rev-parse HEAD | cut -c1-7)      # commit first: the tag must match the code
 REGISTRY=<account-id>.dkr.ecr.ap-south-1.amazonaws.com
 BUILD=(docker buildx build --platform linux/arm64 --provenance=false --sbom=false --no-cache-filter os -f server/Dockerfile)
-"${BUILD[@]}"                  -t $REGISTRY/clouddrive-api:$TAG     --push .
+"${BUILD[@]}" --build-arg APP_VERSION=$TAG -t $REGISTRY/clouddrive-api:$TAG --push .
 "${BUILD[@]}" --target migrate -t $REGISTRY/clouddrive-migrate:$TAG --push .
 # Scan result (basic scan: OS packages only; npm packages are covered by npm audit):
 aws ecr describe-image-scan-findings --repository-name clouddrive-api --image-id imageTag=$TAG --query imageScanFindings.findingSeverityCounts
@@ -135,7 +169,7 @@ terraform -chdir=infra/live apply -var image_tag=$TAG
 ### The web app (React build → SPA bucket)
 
 ```sh
-npm run build                                   # client/dist
+VITE_APP_VERSION=$(git rev-parse HEAD | cut -c1-7) npm run build   # client/dist
 SPA=$(terraform -chdir=infra/live output -raw spa_bucket)
 CF=$(terraform -chdir=infra/live output -raw cloudfront_distribution_id)
 # 1. Hashed files first, cached for a year. No --delete: a browser still holding the
