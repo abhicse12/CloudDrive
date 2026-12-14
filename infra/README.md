@@ -42,12 +42,14 @@ In PowerShell, write `backend.hcl` with `| Out-File -Encoding ascii infra/live/b
 | `spa.tf`             | private bucket `clouddrive-spa-dev-<account-id>` for `client/dist`, readable only by our distribution                                                                                                                                                                                                                                                                                                                                                     | ~$0 (a few MB)                                                                                                 |
 | `jobs.tf`            | hourly cleanup jobs: EventBridge schedule `clouddrive-dev-jobs` (minute 10) → one ECS task from the API image running `node src/run-jobs.js`; task role that can only delete under `users/*`; scheduler role that can only start this task                                                                                                                                                                                                                | ~$0.22/month                                                                                                   |
 | `alarms.tf`          | SNS topic `clouddrive-dev-alerts` → email to `ses_sender_email`; 7 CloudWatch alarms (API 5xx, ALB 5xx, API down, API memory, DB CPU, DB storage, jobs not running) that email on failure and on recovery; $60/month budget that ignores credits                                                                                                                                                                                                          | $0 in the free tier (10 alarms, 10 custom metrics), otherwise ~$1/month                                        |
+| `github.tf`          | GitHub Actions without access keys: OIDC provider; role `clouddrive-dev-gha-build` (main branch: push images) and `clouddrive-dev-gha-deploy` (environment `production`: deploy); SSM `/clouddrive/dev/deployed/*` with the live versions                                                                                                                                                                                                                 | free                                                                                                           |
 
 **`rds.tf`, `ecs.tf` and `alb.tf` have hourly costs** (~$45/month together). When not in use: stop the API with `-var api_desired_count=0` and the database with `aws rds stop-db-instance --db-instance-identifier clouddrive-dev` (AWS starts it again after 7 days). `force_destroy` (bucket) and `force_delete` (ECR) are on for this dev
 stack, so `destroy` also deletes stored files and images.
 
-Every plan/apply needs `-var image_tag=<git SHA>`: the image every task definition runs
-(immutable ECR tags, never `latest`).
+`image_tag` is read from SSM (`/clouddrive/dev/deployed/image-tag`), which always names the
+running version, so a plan or apply needs no `-var image_tag`. Only the very first apply of
+a new stack does: there is no deployed version yet.
 
 Before the first plan, create `infra/live/terraform.tfvars` (gitignored):
 
@@ -71,8 +73,8 @@ SES_TEST_FROM=you@example.com npm run test:ses -w server   # sends one email to 
 
 ```sh
 terraform -chdir=infra/live test     # guard rails (tests/*.tftest.hcl), AWS is mocked: no login needed, creates nothing
-terraform -chdir=infra/live plan  -var image_tag=$(git rev-parse --short HEAD)   # read-only: shows what would change
-terraform -chdir=infra/live apply -var image_tag=$(git rev-parse --short HEAD)   # only after reviewing the plan
+terraform -chdir=infra/live plan     # read-only: shows what would change
+terraform -chdir=infra/live apply    # only after reviewing the plan
 ```
 
 After a provider upgrade, record the checksums for Linux too, or CI fails at `terraform init`:

@@ -21,13 +21,14 @@ variable "environment" {
 }
 
 variable "image_tag" {
-  description = "Image tag to run, for both the API and the migration image: the git commit SHA that was pushed to ECR (e.g. -var image_tag=$(git rev-parse --short HEAD))."
+  description = "Leave it out: the deployed version is read from SSM (github.tf). Only for the very first apply of a new stack: the git commit SHA of the images pushed to ECR."
   type        = string
+  default     = null
 
   # A commit SHA, never "latest": the ECR repositories are immutable, so a tag always
   # means exactly one image, and the task definition shows which code is running.
   validation {
-    condition     = can(regex("^[0-9a-f]{7,40}$", var.image_tag))
+    condition     = var.image_tag == null || can(regex("^[0-9a-f]{7,40}$", var.image_tag))
     error_message = "image_tag must be a git commit SHA (7-40 lowercase hex characters)."
   }
 }
