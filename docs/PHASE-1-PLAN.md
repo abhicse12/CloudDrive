@@ -1,8 +1,9 @@
 # CloudDrive — Phase 1: Planning & Architecture
 
 > Status: **Phases 1–7 built and committed. Phase 8 (AWS) in progress: LIVE at https://d1hny9mjg573c.cloudfront.net**
-> (ECS Fargate + RDS + internal ALB + CloudFront, CSP enforced, gold "dark glass" UI, hourly jobs task, alarms by email). Next: CI/CD.
-> Plan written 2026-11-05 · Progress section last updated 2026-12-13
+> (ECS Fargate + RDS + internal ALB + CloudFront, CSP enforced, gold "dark glass" UI, hourly jobs task, alarms by email,
+> CI/CD: every merge to `main` deploys after the owner's Approve). Next: see §0.7.
+> Plan written 2026-11-05 · Progress section last updated 2026-12-15
 
 Contents
 
@@ -29,23 +30,24 @@ This section is the hand-off. A new session should read it first, then `README.m
 
 ### 0.1 Status by phase
 
-| Phase                         | Status             | What exists                                                                                                     |
-| ----------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------- |
-| 1. Planning                   | ✅ Done            | This document                                                                                                   |
-| 2. Backend foundation         | ✅ Done            | Workspaces, Express 5, Prisma 7 + migrations, Docker Postgres, health checks, Vitest                            |
-| 3+4. Auth + frontend (merged) | ✅ Done            | Cookie JWT + rotating refresh sessions, CSRF, rate limits; React app, auth pages, landing, settings             |
-| 5A. Core backend (B1–B6)      | ✅ Done            | Storage layer, folders, uploads, file actions, trash + jobs, dashboard API                                      |
-| 5B. Core frontend (U1–U6)     | ✅ Done            | My Files, uploads, selection/menus/move/rename, preview/download, Trash page, dashboard                         |
-| 6A. Sharing & admin backend   | ✅ Done            | Share links (owner + public), admin users/stats. See §0.2b                                                      |
-| 6B. Sharing & admin UI        | ✅ Done            | Share dialog, public `/s/:token` page, Shared page, Admin page. See §0.2b                                       |
-| 7. Testing & optimisation     | ✅ Done            | IDOR sweep, quota concurrency, coverage, security review, EXPLAIN, frontend tidy-ups, OpenAPI. §0.2c            |
-| **8. AWS deployment**         | 🚧 **In progress** | **Live** on CloudFront: S3, ECR, IAM, SES, VPC, RDS, ECS, internal ALB, CSP enforced, jobs + alarms. Next: §0.7 |
-| UI refresh (between 8 steps)  | ✅ Done, live      | "Champagne Gold" dark-glass design, PR #1 merged (`aba7cec`), deployed 2026-12-11. See §0.2d                    |
+| Phase                         | Status             | What exists                                                                                          |
+| ----------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------- |
+| 1. Planning                   | ✅ Done            | This document                                                                                        |
+| 2. Backend foundation         | ✅ Done            | Workspaces, Express 5, Prisma 7 + migrations, Docker Postgres, health checks, Vitest                 |
+| 3+4. Auth + frontend (merged) | ✅ Done            | Cookie JWT + rotating refresh sessions, CSRF, rate limits; React app, auth pages, landing, settings  |
+| 5A. Core backend (B1–B6)      | ✅ Done            | Storage layer, folders, uploads, file actions, trash + jobs, dashboard API                           |
+| 5B. Core frontend (U1–U6)     | ✅ Done            | My Files, uploads, selection/menus/move/rename, preview/download, Trash page, dashboard              |
+| 6A. Sharing & admin backend   | ✅ Done            | Share links (owner + public), admin users/stats. See §0.2b                                           |
+| 6B. Sharing & admin UI        | ✅ Done            | Share dialog, public `/s/:token` page, Shared page, Admin page. See §0.2b                            |
+| 7. Testing & optimisation     | ✅ Done            | IDOR sweep, quota concurrency, coverage, security review, EXPLAIN, frontend tidy-ups, OpenAPI. §0.2c |
+| **8. AWS deployment**         | 🚧 **In progress** | **Live** on CloudFront: S3, ECR, IAM, SES, VPC, RDS, ECS, ALB, CSP, jobs + alarms, CI/CD. Next: §0.7 |
+| UI refresh (between 8 steps)  | ✅ Done, live      | "Champagne Gold" dark-glass design, PR #1 merged (`aba7cec`), deployed 2026-12-11. See §0.2d         |
 
 Tests: end of Phase 5 **220 server + 143 client**; end of Phase 6 **271 + 187**; end of Phase 7 **337 + 211**,
 all passing; lint and Prettier clean; production build OK. Coverage (lines): server **96.9%**, client **93.3%**.
-Now (2026-12-13): **378 server + 251 client** (incl. 32 WCAG contrast checks and the upload session/timeout tests),
-9 `terraform test` runs in 5 files, 3 CloudFront Function tests, Docker smoke test; all passing.
+Now (2026-12-15): **379 server + 253 client** (incl. 32 WCAG contrast checks and the upload session/timeout tests),
+10 `terraform test` runs in 6 files, `npm run test:infra` 66 (CloudFront Function, workflow rules, deploy scripts),
+Docker smoke test; all passing, locally and in CI.
 
 ### 0.2 Phase 5 steps and commits
 
@@ -131,6 +133,8 @@ Phase 7 ran in one go (the user waived per-step approval for this phase only; ev
 | UI refresh (PR #1)        | `cda4a6c` (tokens), `eaa28ec` (components), `e2ac44c` (pages), merge `aba7cec`             |
 | Upload hang fix           | `49acbe9` (CloudFront HTTP/2 only), `3fea687` (client session check + no-answer timeout)   |
 | 10. Jobs + alarms         | `e43bb55` (one-off jobs run), `f6cca68` (Terraform: schedule, 7 alarms, budget)            |
+| 11. CI/CD                 | `6b2e497` CI (PR #2), `690da26` OIDC roles (PR #3), `7f53723` deploy workflow (PR #4)      |
+| 11.5 drills               | PR #5 OIDC probe (closed), `0d455d0` bad deploy (PR #6) + revert `e2b338e` (PR #7)         |
 
 **UI refresh in short** (design tokens in `client/src/index.css`, AA guard in `client/src/theme/contrast.test.js`):
 
@@ -179,6 +183,10 @@ npm test                      # all tests (server tests use the test DB on 5433)
 - AWS: show the exact command/plan and what it changes, then wait for an explicit "yes" for EACH change
   (Terraform apply, image push, S3 deploy, run-task, deletes). A "yes" for one step doesn't cover the next.
   Warn about hourly costs. If `aws` says the session expired, ask the user to run `aws login`.
+- **Deploys go through GitHub, not Claude:** merging to `main` starts `.github/workflows/deploy.yml`; the user
+  reads the plan on the run's page and clicks Approve. Claude never approves, pushes or merges. Terraform stays
+  local (plan, then the user's "yes" for apply). Before an Approve the user may write "approving": Claude then
+  watches `/api/health/ready` and the ECS rollout (scratchpad log) to measure downtime.
 - UI work: phase by phase, screenshots (dark + light) and the user's choice before the next phase; WCAG AA,
   `prefers-reduced-motion`, no CDN / Google Fonts / external assets (CSP), no heavy new libraries without asking.
 
@@ -292,6 +300,23 @@ npm test                      # all tests (server tests use the test DB on 5433)
   run the whole suite, and read the count.
 - New CloudWatch alarms with `ok_actions` send one "OK" email each when created (INSUFFICIENT_DATA → OK).
 - SNS topics for alarms: don't encrypt with the AWS-managed `aws/sns` key, CloudWatch can't publish through it.
+- **GitHub Actions + AWS (Step 11):**
+  - This repository was created after GitHub switched to immutable OIDC subjects, which contain the owner and
+    repository IDs: `repo:abhicse12@160418290/CloudDrive@1448315376:...`. A trust policy with the plain
+    `repo:abhicse12/CloudDrive` never matches. Check: `curl https://api.github.com/repos/abhicse12/CloudDrive/actions/oidc/customization/sub`.
+  - Which identity tried to log in, accepted or refused: CloudTrail `AssumeRoleWithWebIdentity` events
+    (`userIdentity.userName` = the `sub`). Job logs need a GitHub login even in a public repo (API → 403);
+    annotations (`/check-runs/<job>/annotations`) are public and carry the error lines.
+  - `.terraform.lock.hcl` needs Linux checksums for CI (`terraform providers lock -platform=linux_amd64 ...`);
+    `terraform test` in CI runs on `mock_provider "aws"` (`infra/live/tests/mocks`), without credentials.
+  - `track_latest = true` on the task definitions: the workflow registers versions Terraform didn't make. After a
+    FAILED API deploy the newest version is the broken one, so `terraform plan` shows a replacement until the next
+    successful deploy or rollback. The deploy bases a new version on what the service RUNS, never on the newest.
+  - A run waiting for Approve holds the `deploy` concurrency group: the next merge or a rollback waits (and a
+    second waiting run replaces the first). Reject a stale run to let the next one start.
+  - ECS rollout: while old and new tasks overlap (~1 min) both answer, so `/api/health` alternates versions. The
+    circuit breaker gave up on a crashing version after 3 failed tasks in ~5 min; the old task kept serving.
+  - ECS times (`createdAt`) come in local time (+05:30) from the CLI: compare as epoch seconds, never as strings.
 
 ### 0.6 Known follow-ups and accepted risks
 
@@ -326,6 +351,11 @@ Still open:
 - **Credits:** Free plan, $132.51 left on 2026-12-13, at ~$45/month enough until about mid-March 2027; the plan itself
   expires on 2027-05-03. Decide before then (reminder: **1 March 2027**): upgrade to the Paid plan or tear down.
   Check what happens to a Free-plan account without credits in the Billing console. No budget warns about this.
+- **ECR still holds `dd10575`**, the deliberately crashing drill image (step 11.5 C). It is a commit of `main`, so
+  the rollback checks would accept it: never roll back to it. It expires by itself after 10 newer images, or delete
+  it (both repositories) with the user's "yes".
+- Deploy workflow: the API's container definition (incl. `EMAIL_FROM`) passes through the deploy job; the script
+  never prints AWS answers, but read new error messages with that in mind (the logs are public).
 - Folder download (ZIP) is not supported; Download is offered for files only.
 - The client-side quota pre-check can be slightly pessimistic near the limit (the server is authoritative).
 - `publicShareLimiter` / `publicDownloadLimiter` (like every other limiter) use an in-memory store: with several
@@ -408,20 +438,38 @@ It's the main learning phase, so it goes in **small sub-steps, each explained an
   - Budgets: `clouddrive-dev-monthly-usage` ($60, ignores credits, Terraform) and "My Monthly Cost Budget" ($5,
     includes credits = real money only, made by hand, actual-cost alerts only). "My budget 10" was deleted.
   - Browser check on the new image passed (user): login, upload, image preview.
+- **Step 11 (2026-12-14/15): CI/CD with GitHub Actions + OIDC, no access keys, no GitHub secrets.**
+  - `ci.yml` on every PR (lint, both test suites with Postgres, ARM64 images + smoke test, Terraform tests,
+    workflow rules); the ruleset `protect-main` requires "CI passed". `deploy.yml` calls it again on `main`.
+  - `github.tf`: OIDC provider, roles `clouddrive-dev-gha-build` (only `main`: push images, read versions) and
+    `clouddrive-dev-gha-deploy` (only environment `production`, whose only reviewer is the user and only branch is
+    `main`: task definitions, update the API service, run the migrate task, SPA upload + invalidation, versions).
+    Exact-match trust (`StringEquals` on `aud` + `sub`); the IAM simulator denies everything else.
+  - `deploy.yml` + `.github/scripts/{release-plan,deploy}.mjs` (no npm packages in jobs with AWS access): deploys
+    only what changed since the LIVE versions in SSM `/clouddrive/dev/deployed/{image-tag,web-version}` (Terraform
+    reads the image tag too, so no more `-var image_tag`). Order: checks → migrations (only if new) → API rolling →
+    `/api/health/ready` + version through CloudFront → jobs definition → web app (CSP hash checked first) → save
+    versions. Rollback: Run workflow with a tag (format, a commit of `main`, `e43bb55` or newer, both images in ECR).
+  - Version: `GET /api/health` → `version`; Settings → Account → Version (`Web … · API …`); `e43bb55` says none.
+  - **Proven live (11.5):** PR and other-branch logins refused by AWS (CloudTrail) and `production` refused by GitHub;
+    3 bad rollback tags stopped before Approve with AWS unchanged; a crashing API version (`dd10575`) was stopped by
+    ECS with 0 failed checks out of 69 (old task kept serving), jobs stayed on `cfde735` and the next hourly run
+    passed; the revert deployed nothing; rollback to `e43bb55` and back to `cfde735`: 0 failed checks each, then
+    `terraform plan` No changes.
 - **What runs in AWS right now** (ap-south-1, account 278582032095):
   - CloudFront `EJYNX5R80ACZR` → `https://d1hny9mjg573c.cloudfront.net`, HTTP/2 only, CSP enforced.
-  - SPA bucket `clouddrive-spa-dev-<account>`: build of `3fea687` (entry `assets/index-uh1ec9K0.js`).
-  - ECS service `clouddrive-dev-api`: 1 ARM64 task, image `e43bb55`, task definition `clouddrive-dev-api:4`.
-    (Images in ECR: `e43bb55` and the rollbacks `d497167`, `cd0d33d`.)
-  - Jobs: task definition `clouddrive-dev-jobs:1`, started hourly by the schedule (~$0.22/month).
-  - RDS `clouddrive-dev` (private), internal ALB, files bucket, SES (sandbox), 3 SSM parameters, log group.
+  - SPA bucket `clouddrive-spa-dev-<account>`: build of `cfde735` (entry `assets/index-CsquIILh.js`).
+  - ECS service `clouddrive-dev-api`: 1 ARM64 task, image `cfde735`, task definition `clouddrive-dev-api:8`.
+    (Images in ECR: `cfde735`, `e43bb55`, the drill's `dd10575` (never use), and the old `d497167`, `cd0d33d`.)
+  - Jobs: task definition `clouddrive-dev-jobs:4` (`cfde735`), started hourly by the schedule (~$0.22/month).
+  - GitHub OIDC provider + the two `gha-*` roles; SSM parameters with the live versions.
+  - RDS `clouddrive-dev` (private), internal ALB, files bucket, SES (sandbox), 3 secret SSM parameters, log group.
   - The user said "keep everything running, I work daily": no scale-down for now.
 - **Hourly costs are running** (RDS ~$0.021/h, API task + public IP ~$0.012/h, ALB ~$0.024/h: ~$45/month).
   Stop when idle: `-var api_desired_count=0` and `aws rds stop-db-instance`; the ALB can't be stopped, only
   removed (see `infra/README.md`).
-- **Deploy recipes** (each needs the user's "yes"): API image → `infra/README.md` (build + push with the commit SHA
-  tag, then `terraform apply -var image_tag=<sha>`; plans use `-var image_tag=e43bb55` until a new image exists).
-  Web app → `npm run build`, then the two `aws s3 sync` commands + invalidation in `infra/README.md`.
+- **Deploys:** merge a PR into `main`, read the plan on the Deploy run, Approve (`infra/README.md` → "Deploy a new
+  version"). By hand only if GitHub Actions is unavailable (same section), and then update the SSM versions.
 
 **Start of the next session (checklist).**
 
@@ -433,12 +481,10 @@ It's the main learning phase, so it goes in **small sub-steps, each explained an
 **Next (each a small, approved sub-step, in this order).**
 
 1. ~~Step 10: background jobs + alarms~~: done on 2026-12-13 (see above).
-2. **CI/CD with GitHub Actions + OIDC** (no access keys): lint + both test suites (Postgres service) + build on
-   every PR; on `main`: build/push the ARM64 image, `terraform plan` (apply stays manual), S3 deploy. Least-
-   privilege IAM role trusted only for this repo/branch.
+2. ~~CI/CD with GitHub Actions + OIDC~~: done on 2026-12-15 (see above).
 3. Custom domain (ACM, HTTPS on the ALB hop, TLS 1.2 minimum) — optional, needs a domain.
 4. Teardown drill (`terraform destroy` order, state bucket last) — when the user wants.
-5. `cross-spawn` chore (mid-December 2026, §0.6), ESLint `minimatch` upgrade.
+5. `cross-spawn` chore (mid-December 2026, §0.6), ESLint `minimatch` upgrade. Now goes through a PR + deploy run.
 
 6. Inspect the workspace, then propose the Phase 8 step plan and **wait for approval**. Suggested order:
    1. **Dockerfile** (multi-stage, non-root, `npm ci --omit=dev`, healthcheck on `/api/health`) + local `docker run`.

@@ -90,9 +90,12 @@ export function makePlan({ commit, rollbackTag, live, git, oldestRollback = OLDE
         `The database keeps the newer migrations (they are never undone): make sure ${rollbackTag} works with them.`,
       );
     }
-    notes.push(
-      'main still contains the newer code. Revert it there, or the next deploy brings it back.',
-    );
+    // Only when main's API differs from the tag (not when going back to what main holds).
+    if (git.changed(rollbackTag, commit, API_FILES)) {
+      notes.push(
+        `main has other API code than ${rollbackTag}. Revert it there, or the next deploy brings it back.`,
+      );
+    }
     // "Rolling back" to something newer than the live version may need its migrations.
     const migrate = otherMigrations && !goingBack;
     return {

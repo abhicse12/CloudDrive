@@ -91,10 +91,18 @@ test('a rollback changes the API only, without migrations', () => {
   assert.equal(result.tag, web);
   assert.equal(result.rollback, true);
   assert.equal(result.notes.length, 1);
+  assert.match(result.notes[0], /Revert it there/);
   // After a migration: they stay, and the plan says so.
   const older = rollback(api, lockfile);
   assert.equal(older.migrate, false);
   assert.match(older.notes[0], /keeps the newer migrations/);
+});
+
+test('back to the API code that main holds: no "revert it" note', () => {
+  // main is at `lockfile`: back to exactly that code, nothing to revert.
+  assert.deepEqual(rollback(lockfile, web).notes, []);
+  // `migration` misses the lockfile change, which goes into the image.
+  assert.match(rollback(migration, lockfile).notes.join(), /other API code than/);
 });
 
 test('rolling back to the "live" tag is possible (its successor failed the last check)', () => {
