@@ -1,0 +1,72 @@
+# STEP 11.5 A, NEVER MERGE: proves that a pull request and another branch get no AWS access.
+# Every probe must FAIL to log in; a job turns red only if AWS let it in. The rules in
+# .github/tests make CI fail on this file, which blocks the merge as well.
+name: OIDC probe (do not merge)
+
+on:
+  pull_request:
+  push:
+    branches: [oidc-probe]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  probe:
+    name: Try ${{ matrix.role }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [gha-build, gha-deploy]
+    steps:
+      - name: Which identity does GitHub give this run? (the claim only, never the token)
+        run: |
+          token=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')
+          python3 - "$token" <<'PY'
+          import base64, json, sys
+          part = sys.argv[1].split('.')[1]
+          claims = json.loads(base64.urlsafe_b64decode(part + '=' * (-len(part) % 4)))
+          print('sub:', claims['sub'])
+          print('event:', claims['event_name'], ' ref:', claims['ref'])
+          PY
+      - name: Log in to AWS (must be refused)
+        id: login
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          aws-region: ap-south-1
+          role-to-assume: arn:aws:iam::278582032095:role/clouddrive-dev-${{ matrix.role }}
+          retry-max-attempts: 1
+      - name: Result
+        env:
+          OUTCOME: ${{ steps.login.outcome }}
+        run: |
+          if [ "$OUTCOME" = success ]; then
+            echo "::error::AWS ACCEPTED this run. Stop and report it."
+            exit 1
+          fi
+          echo "Refused, as it should be."
+
+  environment:
+    name: Use the production environment (GitHub must refuse to start this job)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Should never run
+        run: |
+          echo "::error::This job STARTED in the production environment. Stop and report it."
+          exit 1
