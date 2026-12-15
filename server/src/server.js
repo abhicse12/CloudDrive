@@ -4,12 +4,6 @@ import { logger } from './config/logger.js';
 import { prisma } from './config/prisma.js';
 import { jobsForApi, startJobs } from './jobs/scheduler.js';
 
-// DRILL, step 11.5 C: crashes only on AWS (the only place with SES), to prove that a bad
-// deploy is stopped and the old version keeps running. Revert right after the drill.
-if (env.EMAIL_PROVIDER === 'ses') {
-  throw new Error('Deliberate deploy drill: this version must never go live');
-}
-
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 const app = createApp();
