@@ -1,19 +1,26 @@
 # CloudDrive
 
+[![Deploy](https://github.com/abhicse12/CloudDrive/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/abhicse12/CloudDrive/actions/workflows/deploy.yml)
+
 A cloud file storage and sharing SaaS: upload, organise, preview and securely share files,
-with per-user storage quotas. Built locally first, with an architecture designed to move to
-AWS (S3, RDS, ECS, CloudFront) without rewrites.
+with per-user storage quotas. **Deployed on AWS** (ECS Fargate, RDS, S3, CloudFront), built with
+Terraform, and released by GitHub Actions after a manual approval, without any stored AWS keys.
 
-> **Status:** Phases 1–7 complete: foundation, auth, frontend, file management, sharing,
-> admin, and testing & optimisation. Next: Phase 8 (AWS deployment).
-> See [docs/PHASE-1-PLAN.md](docs/PHASE-1-PLAN.md) for the architecture, API design and roadmap.
+| Dashboard (dark)                                          | My Files (light)                                       |
+| --------------------------------------------------------- | ------------------------------------------------------ |
+| ![Dashboard in dark mode](docs/images/dashboard-dark.png) | ![My Files in light mode](docs/images/files-light.png) |
 
-## Features so far
+> **Status:** Phases 1–7 (app, tests) complete; Phase 8 (AWS) live, including CI/CD.
+> [docs/PHASE-1-PLAN.md](docs/PHASE-1-PLAN.md) has the architecture, API design, roadmap and progress log;
+> [infra/README.md](infra/README.md) has the AWS setup and runbook.
+
+## Features
 
 - **Accounts:** register, log in, log out, forgot/reset password, update profile, change password
 - **Secure sessions:** short-lived JWT + rotating refresh token in HttpOnly cookies, refresh-token
   reuse detection, CSRF protection, rate limiting, instant logout and suspension
-- **Files & folders:** streaming uploads with per-user quotas, magic-byte type detection,
+- **Files & folders:** uploads streamed to a temp file, then in parts to storage (never held in
+  memory), with per-user quotas and magic-byte type detection;
   folders with breadcrumbs, search/filter/sort, rename/move, trash with restore and auto-purge,
   previews and downloads through short-lived signed URLs, dashboard with usage and activity
 - **Share links:** unguessable links (only a hash is stored) with expiry presets, shown once;
@@ -22,10 +29,86 @@ AWS (S3, RDS, ECS, CloudFront) without rewrites.
 - **Admin:** platform stats and sign-ups chart, user list with usage, role/status/quota changes
   with an audit log; the last active admin is protected; admins never see anyone's files
 - **Web app:** landing page, split-screen auth pages, My Files, Shared, Trash, dashboard,
-  admin, settings, light/dark/system theme, responsive down to phone size
-- **Quality:** 500+ automated tests (API against a real test database, UI with Testing Library),
-  ~97% server / ~93% client line coverage, an IDOR sweep over every endpoint, forced-overlap
-  concurrency tests for quotas, and EXPLAIN-checked queries on 150k files
+  admin, settings, light/dark/system theme, responsive down to phone size, WCAG AA contrast
+  checked by tests; Settings shows which version of the web app and the API is live
+- **Cloud:** files in private S3 behind short-lived pre-signed URLs, emails through Amazon SES,
+  hourly cleanup jobs as a scheduled container, 7 CloudWatch alarms that email on failure
+- **Quality:** 700+ automated tests (API against a real test database, UI with Testing Library,
+  Terraform tests, deploy-script tests), ~97% server / ~93% client line coverage, an IDOR sweep
+  over every endpoint, forced-overlap concurrency tests for quotas, and EXPLAIN-checked queries
+  on 150k files
+
+## Architecture on AWS
+
+```mermaid
+flowchart LR
+  user([Browser])
+  subgraph edge[Edge]
+    cf[CloudFront<br/>HTTPS, CSP, security headers]
+  end
+  subgraph vpc[VPC, 2 availability zones]
+    alb[Internal ALB]
+    api[ECS Fargate: API<br/>ARM64, read-only, non-root]
+    jobs[ECS task: hourly cleanup jobs]
+    rds[(RDS PostgreSQL 17<br/>private subnets, TLS only)]
+  end
+  spa[(S3: web app)]
+  files[(S3: user files)]
+  ses[SES: email]
+  ssm[SSM Parameter Store:<br/>secrets, live versions]
+  sched[EventBridge Scheduler]
+  cw[CloudWatch: logs + 7 alarms → email]
+  gh[GitHub Actions]
+  ecr[(ECR: images)]
+
+  user --> cf
+  cf -->|/*| spa
+  cf -->|/api/* via VPC origin| alb --> api
+  user -.->|pre-signed URL| files
+  api --> rds
+  api --> files
+  api --> ses
+  sched --> jobs
+  jobs --> rds
+  jobs --> files
+  api --> cw
+  jobs --> cw
+  ssm -.-> api
+  gh -->|OIDC, no keys| ecr
+  gh -->|deploy after Approve| api
+  gh -->|upload| spa
+```
+
+- **One origin:** CloudFront serves the web app from a private bucket and forwards `/api/*` to an
+  internal load balancer that has no public address. Cookies, CSP and the CSRF check all rely on it.
+- **Least privilege:** the API's role can reach its own bucket and SES only; RDS accepts the app's
+  security group only; secrets come from SSM at start-up and never appear in Terraform state.
+- **Infrastructure as code:** everything is Terraform (`infra/`), with `terraform test` guard rails
+  (for example: the database stays private, GitHub can never change permissions).
+- **Cost:** about $45/month for this dev setup; no NAT gateway (the API has an outbound-only public
+  IP, and its security group admits traffic from the load balancer alone).
+
+## Deployment
+
+```
+pull request ─▶ CI (lint, tests, ARM64 images + smoke test, Terraform tests, workflow rules)
+merge to main ─▶ CI again ─▶ plan: what changed since the LIVE version ─▶ images to ECR
+              ─▶ waits for the owner's Approve ─▶ migrations (only if new) ─▶ rolling API update
+              ─▶ /api/health/ready + version check ─▶ jobs ─▶ web app ─▶ save the live versions
+```
+
+- **No AWS keys anywhere:** GitHub Actions signs in through OIDC. One role pushes images (only the
+  `main` branch), one deploys (only the approved `production` environment). Pull requests, forks
+  and other branches get nothing; workflow rules are tested so a change can't quietly loosen this.
+- **Only what changed is deployed:** a docs-only merge deploys nothing; a migration runs only when
+  the merge brings one.
+- **Safe failure:** a release that doesn't become healthy is stopped by ECS's circuit breaker
+  while the old version keeps serving; nothing is marked live and the jobs keep the old version.
+- **Rollback:** run the workflow with an earlier image tag; it is checked before anything changes.
+- **Tested for real:** a pull request's AWS login refused; a crashing release stopped with zero
+  failed health checks; rollback and roll-forward with zero downtime.
+
+Terraform itself is applied by hand from a laptop. Runbook: [infra/README.md](infra/README.md).
 
 ## Tech stack
 
@@ -34,8 +117,9 @@ AWS (S3, RDS, ECS, CloudFront) without rewrites.
 | Backend  | Node.js 24, Express 5, Prisma 7, PostgreSQL 17, Zod, bcrypt, JWT, pino                        |
 | Frontend | React 19, Vite 8, Tailwind CSS 4, React Router 8, Redux Toolkit + RTK Query, Axios, RHF + Zod |
 | Testing  | Vitest, Supertest, Testing Library, jsdom                                                     |
-| Tooling  | npm workspaces, ESLint, Prettier, Docker Compose                                              |
-| Cloud    | AWS: S3, RDS, ECS, CloudFront, IAM, CloudWatch, Terraform _(Phase 8)_                         |
+| Tooling  | npm workspaces, ESLint, Prettier, Docker (multi-stage, ARM64), Docker Compose                 |
+| Cloud    | AWS: ECS Fargate, RDS, S3, CloudFront, ALB, SES, ECR, IAM, SSM, EventBridge, CloudWatch       |
+| Delivery | Terraform 1.17 (with `terraform test`), GitHub Actions with OIDC, Dependabot                  |
 
 ## Prerequisites
 
@@ -71,8 +155,8 @@ Open <http://localhost:5173>. Stop both servers with `Ctrl + C`.
 The browser only talks to port 5173; Vite forwards `/api/*` to the API, so the app and API share
 one origin (cookies just work). CloudFront does the same job in production.
 
-**Password reset emails** are printed in the `[api]` terminal during development (no real email
-is sent until AWS SES is added in Phase 8).
+**Password reset emails** are printed in the `[api]` terminal during development
+(`EMAIL_PROVIDER=console`); on AWS they are sent through Amazon SES.
 
 ## Scripts
 
@@ -86,7 +170,7 @@ Run from the project root:
 | `npm run test:coverage`          | Tests with coverage reports (`server/coverage`, `client/coverage`)          |
 | `bash server/perf/run.sh setup`  | Query performance check on a throwaway database (see `docs/PERFORMANCE.md`) |
 | `npm run build`                  | Production build of the web app (`client/dist`)                             |
-| `npm run test:infra`             | Tests for the CloudFront function and the GitHub Actions security rules     |
+| `npm run test:infra`             | CloudFront function, GitHub Actions security rules, deploy scripts          |
 | `npm run lint` / `lint:fix`      | Check / auto-fix code quality issues                                        |
 | `npm run format`                 | Format all files with Prettier                                              |
 | `npm run db:up` / `db:down`      | Start / stop the PostgreSQL containers                                      |
@@ -138,10 +222,11 @@ refuses to start if any value is missing or invalid. See
 | ------------------------------------- | ----------------------- | ------------------------------------------------------ |
 | `NODE_ENV`                            | `development`           | `development`, `test` or `production`                  |
 | `PORT`                                | `4000`                  | API port                                               |
+| `APP_VERSION`                         | `dev`                   | Git commit, set by the Docker build (`/api/health`)    |
 | `LOG_LEVEL`                           | `info`                  | pino log level                                         |
 | `DATABASE_URL`                        | -                       | PostgreSQL connection URL (required)                   |
 | `CORS_ORIGINS`                        | `http://localhost:5173` | Comma-separated allowed browser origins                |
-| `TRUST_PROXY`                         | `0`                     | Proxies in front of the API (1 behind an AWS ALB)      |
+| `TRUST_PROXY`                         | `0`                     | Proxies in front of the API (2: CloudFront + ALB)      |
 | `JWT_ACCESS_SECRET`                   | -                       | Signs access tokens; 32+ random characters (required)  |
 | `JWT_ACCESS_TTL_SECONDS`              | `900`                   | Access token lifetime (15 min)                         |
 | `REFRESH_TOKEN_TTL_DAYS`              | `7`                     | Refresh token lifetime, renewed on use                 |
@@ -169,8 +254,10 @@ refuses to start if any value is missing or invalid. See
 
 ```
 clouddrive/
+├── .github/                  CI and deploy workflows, deploy scripts, their tests
 ├── docker-compose.yml        PostgreSQL (dev + test)
-├── docs/                     Architecture and planning docs
+├── docs/                     Architecture, planning and performance docs, OpenAPI file
+├── infra/                    Terraform: state bucket (bootstrap) and the AWS stack (live)
 ├── server/                   REST API
 │   ├── prisma/               Schema, migrations (incl. hand-written SQL constraints), seed
 │   ├── tests/                API tests (auth, files, uploads, folders, trash, shares, admin, ...)
@@ -184,9 +271,9 @@ clouddrive/
 │       ├── repositories/     Database queries (always scoped to the user)
 │       ├── middleware/       auth, roles, CSRF, rate limits, validation, uploads, errors
 │       ├── validators/       Zod request schemas
-│       ├── storage/          StorageProvider interface + local disk (S3 later)
-│       ├── jobs/             Cleanup jobs and their scheduler
-│       ├── email/            Email provider interface (console now, SES later)
+│       ├── storage/          StorageProvider interface: local disk and S3
+│       ├── jobs/             Cleanup jobs, in-process scheduler and one-off run
+│       ├── email/            Email provider interface: console (dev) and SES
 │       └── utils/            AppError, cookies, DTOs, file types, pagination
 └── client/                   React web app
     └── src/
@@ -218,7 +305,7 @@ State-changing requests (`POST`, `PATCH`, `DELETE`) must send the CSRF token fro
 
 | Method | Path                        | Auth | Description                                      |
 | ------ | --------------------------- | ---- | ------------------------------------------------ |
-| GET    | `/api/health`               | -    | Liveness: the process is running                 |
+| GET    | `/api/health`               | -    | Liveness, and the running version (git commit)   |
 | GET    | `/api/health/ready`         | -    | Readiness: database and storage OK (else 503)    |
 | GET    | `/api/auth/csrf`            | -    | Issue CSRF token (cookie + body)                 |
 | POST   | `/api/auth/register`        | -    | Create account and log in                        |
