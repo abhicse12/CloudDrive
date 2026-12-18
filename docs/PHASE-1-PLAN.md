@@ -351,9 +351,10 @@ Still open:
 - **Credits:** Free plan, $132.51 left on 2026-12-13, at ~$45/month enough until about mid-March 2027; the plan itself
   expires on 2027-05-03. Decide before then (reminder: **1 March 2027**): upgrade to the Paid plan or tear down.
   Check what happens to a Free-plan account without credits in the Billing console. No budget warns about this.
-- **ECR still holds `dd10575`**, the deliberately crashing drill image (step 11.5 C). It is a commit of `main`, so
-  the rollback checks would accept it: never roll back to it. It expires by itself after 10 newer images, or delete
-  it (both repositories) with the user's "yes".
+- **`dd10575` is the deliberately crashing drill image** (step 11.5 C). It is a commit of `main`, so the rollback
+  checks would accept the tag: never roll back to it. **Deleted on 2026-12-15** from both ECR repositories (by
+  digest, with the user's "yes"), and its task definition `clouddrive-dev-api:6` deregistered, so a rollback to it
+  now stops before anything changes ("No image with tag dd10575 in ECR").
 - Deploy workflow: the API's container definition (incl. `EMAIL_FROM`) passes through the deploy job; the script
   never prints AWS answers, but read new error messages with that in mind (the logs are public).
 - Folder download (ZIP) is not supported; Download is offered for files only.
@@ -460,7 +461,7 @@ It's the main learning phase, so it goes in **small sub-steps, each explained an
   - CloudFront `EJYNX5R80ACZR` → `https://d1hny9mjg573c.cloudfront.net`, HTTP/2 only, CSP enforced.
   - SPA bucket `clouddrive-spa-dev-<account>`: build of `cfde735` (entry `assets/index-CsquIILh.js`).
   - ECS service `clouddrive-dev-api`: 1 ARM64 task, image `cfde735`, task definition `clouddrive-dev-api:8`.
-    (Images in ECR: `cfde735`, `e43bb55`, the drill's `dd10575` (never use), and the old `d497167`, `cd0d33d`.)
+    (Images in ECR: `cfde735`, `e43bb55`, and the old `d497167`, `cd0d33d`; the drill's `dd10575` was deleted.)
   - Jobs: task definition `clouddrive-dev-jobs:4` (`cfde735`), started hourly by the schedule (~$0.22/month).
   - GitHub OIDC provider + the two `gha-*` roles; SSM parameters with the live versions.
   - RDS `clouddrive-dev` (private), internal ALB, files bucket, SES (sandbox), 3 secret SSM parameters, log group.
