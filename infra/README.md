@@ -3,6 +3,9 @@
 Region **ap-south-1**. Credentials come from the AWS CLI login (`aws login`, default
 profile). No keys or account IDs are written into this repo.
 
+> **Torn down on 2026-12-23** to save cost: only the `bootstrap/` state bucket is left. The tables
+> below describe the stack as it ran. To create it again: [Rebuild after a teardown](#rebuild-after-a-teardown).
+
 | Folder       | What it manages                                                               | Where its state lives                                                   |
 | ------------ | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `bootstrap/` | the S3 bucket for `live/`'s state (versioned, encrypted, private, HTTPS only) | local `bootstrap/terraform.tfstate` (gitignored, no secrets)            |
@@ -197,20 +200,88 @@ Terraform from that file: re-apply after editing that script, BEFORE uploading t
 
 ## Delete everything (teardown)
 
-Order matters: the stack first, its state bucket last.
+Done on **2026-12-23** in this order (90 resources, 15m41s, no errors). The stack goes first; the
+state bucket is kept so the stack can be rebuilt.
+
+1. **Stop deploys.** GitHub → Actions → Deploy → ⋯ → **Disable workflow**, and Reject any run
+   waiting for Approve. Otherwise the next merge to `main` runs against deleted resources.
+2. **Save what you need.** The files bucket has no versioning: `destroy` deletes the files for
+   good. The S3 keys are UUIDs (the file names are in the database), so downloading through the app
+   keeps the names:
+   `aws s3 ls s3://$(terraform -chdir=infra/live output -raw files_bucket) --recursive`.
+3. **Remove the database's deletion protection** (one change, nothing else):
+
+   ```sh
+   # set deletion_protection = false in infra/live/rds.tf, then:
+   terraform -chdir=infra/live plan -out=unprotect.tfplan   # must show exactly 1 change
+   terraform -chdir=infra/live apply unprotect.tfplan
+   aws rds describe-db-instances --db-instance-identifier clouddrive-dev --query "DBInstances[0].DeletionProtection"   # false
+   ```
+
+   It takes effect at once, although `rds.tf` has `apply_immediately = false`. No reboot and no downtime.
+
+4. **Destroy the stack**, not between minute :05 and :15 (the hourly jobs task starts at :10, and
+   a running task's network interface can block deleting a subnet):
+
+   ```sh
+   terraform -chdir=infra/live plan -destroy -out=destroy.tfplan   # read the count and the list
+   terraform -chdir=infra/live apply destroy.tfplan
+   git checkout infra/live/rds.tf    # deletion protection stays on in git, for a rebuild
+   ```
+
+   No `-var image_tag`: it is read from SSM. `force_destroy` (buckets) and `force_delete` (ECR)
+   empty them; no final snapshot is taken, and the automated snapshots go with the instance.
+   Times on 2026-12-23: CloudFront distribution 3 min, RDS 7 min, VPC origin 7 min (after the
+   distribution), the rest seconds. CloudFront removes the `CloudFront-VPCOrigins-Service-SG`
+   group and its network interfaces itself; if deleting the VPC fails with `DependencyViolation`,
+   wait ~5 minutes and run a fresh `plan -destroy` for the leftovers.
+
+5. **Old task definition revisions.** Terraform deregisters only the newest revision of each
+   family; the deploy workflow registered the others. Deregister the ACTIVE ones, then delete
+   them all (at most 10 per call). `--family-prefix` needs the full family name:
+
+   ```sh
+   for f in clouddrive-dev-api clouddrive-dev-jobs clouddrive-dev-migrate; do
+     aws ecs list-task-definitions --family-prefix $f --status ACTIVE --query taskDefinitionArns --output text
+     aws ecs list-task-definitions --family-prefix $f --status INACTIVE --query taskDefinitionArns --output text
+   done
+   aws ecs deregister-task-definition --task-definition clouddrive-dev-api:7      # each ACTIVE one
+   aws ecs delete-task-definitions --task-definitions clouddrive-dev-api:1 clouddrive-dev-api:2 ...
+   ```
+
+   They then show as `DELETE_IN_PROGRESS` for a while; ECS finishes on its own. Free either way.
+
+6. **Check** each service directly (VPCs, network interfaces, Elastic IPs, RDS snapshots, log
+   groups, IAM roles, CloudFront). The Tag Editor (tag `Project = clouddrive`) lags behind: it still
+   listed deleted resources for hours after the destroy.
+
+**Kept on purpose:** the state bucket (a few MB, under a cent a month) and the hand-made $5 budget
+(credits included; the $60 budget was Terraform's and is gone). To remove the state bucket too,
+only when no rebuild is planned: `terraform -chdir=infra/bootstrap destroy` (also deletes every
+old state version).
+
+### Rebuild after a teardown
 
 ```sh
-# 1. The database has deletion protection: set `deletion_protection = false` in
-#    infra/live/rds.tf, then apply that one change.
-terraform -chdir=infra/live apply -var image_tag=<current SHA>
-# 2. Everything else (no final snapshot is kept: nothing keeps costing money).
-terraform -chdir=infra/live destroy -var image_tag=0000000   # any SHA: nothing is pulled
-terraform -chdir=infra/bootstrap destroy    # also removes every old state version
+aws login
+terraform -chdir=infra/live init -backend-config=backend.hcl
+# backend.hcl and terraform.tfvars are gitignored; if lost, see "Set up (once)" and "Before the first plan"
+TAG=$(git rev-parse HEAD | cut -c1-7)
 ```
 
-`destroy` waits for CloudFront to disable and delete the distribution (several minutes).
-CloudFront also removes the `CloudFront-VPCOrigins-Service-SG` group it created in the VPC;
-if deleting the VPC fails with `DependencyViolation`, wait a few minutes and run destroy again.
-
-Then check that nothing is left: AWS console → Resource Groups → Tag Editor →
-all regions, tag `Project = clouddrive` → should be empty.
+1. **Create the stack with the API stopped** (the database is empty and ECR has no images yet):
+   `terraform -chdir=infra/live apply -var image_tag=$TAG -var api_desired_count=0`.
+   This also pauses the hourly jobs and the alarms about the API being away.
+2. **Images, migrations, API:** follow [By hand](#by-hand-if-github-actions-is-not-available):
+   build and push both images, run the migration task (exit code 0), then
+   `terraform -chdir=infra/live apply -var image_tag=$TAG` starts the API.
+3. **Web app:** [build and upload it](#the-web-app-react-build--spa-bucket), then record it:
+   `aws ssm put-parameter --overwrite --name /clouddrive/dev/deployed/web-version --value $TAG`
+   (Terraform creates that parameter with an old first value, `3fea687`).
+4. **Emails:** click the SES verification link and the SNS "Subscription Confirmation" link
+   (check spam). Until then no email is sent and no alarm reaches you.
+5. **Deploys:** GitHub → Actions → Deploy → **Enable workflow**. The OIDC roles get the same
+   names, so the workflow needs no change.
+6. **Check:** `terraform output app_url` is the **new** URL (Terraform passes it to `APP_URL`,
+   `CORS_ORIGINS` and the files bucket's CORS rule); `/api/health/ready` answers 200; log in,
+   upload, preview and share in a browser. Hourly costs (~$1.50/day) run from step 1.

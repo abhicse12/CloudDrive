@@ -1,9 +1,10 @@
 # CloudDrive — Phase 1: Planning & Architecture
 
-> Status: **Phases 1–7 built and committed. Phase 8 (AWS) in progress: LIVE at https://d1hny9mjg573c.cloudfront.net**
-> (ECS Fargate + RDS + internal ALB + CloudFront, CSP enforced, gold "dark glass" UI, hourly jobs task, alarms by email,
-> CI/CD: every merge to `main` deploys after the owner's Approve). Next: see §0.7.
-> Plan written 2026-11-05 · Progress section last updated 2026-12-15
+> Status: **All 8 phases done. The AWS environment was TORN DOWN on 2026-12-23 to save cost** (it ran
+> 2026-12-08 → 2026-12-23: ECS Fargate + RDS + internal ALB + CloudFront, CSP enforced, hourly jobs task, alarms by
+> email, CI/CD with the owner's Approve). Only the Terraform state bucket and the $5 budget remain; the Deploy
+> workflow is disabled. Rebuild: `infra/README.md` → "Rebuild after a teardown". Next: see §0.7.
+> Plan written 2026-11-05 · Progress section last updated 2026-12-23
 
 Contents
 
@@ -40,8 +41,8 @@ This section is the hand-off. A new session should read it first, then `README.m
 | 6A. Sharing & admin backend   | ✅ Done            | Share links (owner + public), admin users/stats. See §0.2b                                           |
 | 6B. Sharing & admin UI        | ✅ Done            | Share dialog, public `/s/:token` page, Shared page, Admin page. See §0.2b                            |
 | 7. Testing & optimisation     | ✅ Done            | IDOR sweep, quota concurrency, coverage, security review, EXPLAIN, frontend tidy-ups, OpenAPI. §0.2c |
-| **8. AWS deployment**         | 🚧 **In progress** | **Live** on CloudFront: S3, ECR, IAM, SES, VPC, RDS, ECS, ALB, CSP, jobs + alarms, CI/CD. Next: §0.7 |
-| UI refresh (between 8 steps)  | ✅ Done, live      | "Champagne Gold" dark-glass design, PR #1 merged (`aba7cec`), deployed 2026-12-11. See §0.2d         |
+| **8. AWS deployment**         | ✅ Done, torn down | Ran 12-08 → 12-23: S3, ECR, IAM, SES, VPC, RDS, ECS, ALB, CSP, jobs, alarms, CI/CD. Teardown: §0.7   |
+| UI refresh (between 8 steps)  | ✅ Done            | "Champagne Gold" dark-glass design, PR #1 merged (`aba7cec`), deployed 2026-12-11. See §0.2d         |
 
 Tests: end of Phase 5 **220 server + 143 client**; end of Phase 6 **271 + 187**; end of Phase 7 **337 + 211**,
 all passing; lint and Prettier clean; production build OK. Coverage (lines): server **96.9%**, client **93.3%**.
@@ -135,6 +136,7 @@ Phase 7 ran in one go (the user waived per-step approval for this phase only; ev
 | 10. Jobs + alarms         | `e43bb55` (one-off jobs run), `f6cca68` (Terraform: schedule, 7 alarms, budget)            |
 | 11. CI/CD                 | `6b2e497` CI (PR #2), `690da26` OIDC roles (PR #3), `7f53723` deploy workflow (PR #4)      |
 | 11.5 drills               | PR #5 OIDC probe (closed), `0d455d0` bad deploy (PR #6) + revert `e2b338e` (PR #7)         |
+| Teardown (2026-12-23)     | no code change (`rds.tf` edited locally, reverted); docs in this PR                        |
 
 **UI refresh in short** (design tokens in `client/src/index.css`, AA guard in `client/src/theme/contrast.test.js`):
 
@@ -317,6 +319,13 @@ npm test                      # all tests (server tests use the test DB on 5433)
   - ECS rollout: while old and new tasks overlap (~1 min) both answer, so `/api/health` alternates versions. The
     circuit breaker gave up on a crashing version after 3 failed tasks in ~5 min; the old task kept serving.
   - ECS times (`createdAt`) come in local time (+05:30) from the CLI: compare as epoch seconds, never as strings.
+- **Teardown (2026-12-23):**
+  - The Tag Editor / `resourcegroupstaggingapi get-resources` still listed deleted resources (cluster, security
+    groups, VPC endpoint, stopped tasks) after the destroy: it lags. Check each service's own API instead.
+  - `aws ecs list-task-definitions --family-prefix` needs the FULL family name (`clouddrive-dev-api`); a partial
+    prefix (`clouddrive`) silently returns nothing. Deleted revisions stay `DELETE_IN_PROGRESS` for a while.
+  - RDS `deletion_protection` changes apply at once, even with `apply_immediately = false`.
+  - The Cost Explorer API costs $0.01 per request; one daily, grouped-by-service call is enough.
 
 ### 0.6 Known follow-ups and accepted risks
 
@@ -348,13 +357,13 @@ Still open:
   tests only. Check the `purgeTrash` result in the `jobs/` log streams once 30-day-old trash exists.
 - One jobs run handles at most 500 stale uploads, 100 trashed folders and 500 trashed files, now hourly (it was every
   15 minutes). Loop until empty if the app grows.
-- **Credits:** Free plan, $132.51 left on 2026-12-13, at ~$45/month enough until about mid-March 2027; the plan itself
-  expires on 2027-05-03. Decide before then (reminder: **1 March 2027**): upgrade to the Paid plan or tear down.
-  Check what happens to a Free-plan account without credits in the Billing console. No budget warns about this.
+- **Credits:** Free plan, $132.51 left on 2026-12-13; the plan itself expires on 2027-05-03. Since the teardown
+  (2026-12-23) CloudDrive uses almost none (state bucket only). A rebuild costs ~$45/month again: check the credits
+  left and the plan's end date first. Other, unrelated projects share this AWS account: never touch them.
 - **`dd10575` is the deliberately crashing drill image** (step 11.5 C). It is a commit of `main`, so the rollback
-  checks would accept the tag: never roll back to it. **Deleted on 2026-12-15** from both ECR repositories (by
-  digest, with the user's "yes"), and its task definition `clouddrive-dev-api:6` deregistered, so a rollback to it
-  now stops before anything changes ("No image with tag dd10575 in ECR").
+  checks would accept the tag: never roll back to it. **dd10575 deleted on 2026-12-15 (both repos), api:6
+  deregistered** (by digest, with the user's "yes"), so a rollback to it stops before anything changes ("No image
+  with tag dd10575 in ECR"). After a rebuild it is still a commit of `main`: never build or deploy it.
 - Deploy workflow: the API's container definition (incl. `EMAIL_FROM`) passes through the deploy job; the script
   never prints AWS answers, but read new error messages with that in mind (the logs are public).
 - Folder download (ZIP) is not supported; Download is offered for files only.
@@ -457,20 +466,29 @@ It's the main learning phase, so it goes in **small sub-steps, each explained an
     ECS with 0 failed checks out of 69 (old task kept serving), jobs stayed on `cfde735` and the next hourly run
     passed; the revert deployed nothing; rollback to `e43bb55` and back to `cfde735`: 0 failed checks each, then
     `terraform plan` No changes.
-- **What runs in AWS right now** (ap-south-1, account 278582032095):
-  - CloudFront `EJYNX5R80ACZR` → `https://d1hny9mjg573c.cloudfront.net`, HTTP/2 only, CSP enforced.
-  - SPA bucket `clouddrive-spa-dev-<account>`: build of `cfde735` (entry `assets/index-CsquIILh.js`).
-  - ECS service `clouddrive-dev-api`: 1 ARM64 task, image `cfde735`, task definition `clouddrive-dev-api:8`.
-    (Images in ECR: `cfde735`, `e43bb55`, and the old `d497167`, `cd0d33d`; the drill's `dd10575` was deleted.)
-  - Jobs: task definition `clouddrive-dev-jobs:4` (`cfde735`), started hourly by the schedule (~$0.22/month).
-  - GitHub OIDC provider + the two `gha-*` roles; SSM parameters with the live versions.
-  - RDS `clouddrive-dev` (private), internal ALB, files bucket, SES (sandbox), 3 secret SSM parameters, log group.
-  - The user said "keep everything running, I work daily": no scale-down for now.
-- **Hourly costs are running** (RDS ~$0.021/h, API task + public IP ~$0.012/h, ALB ~$0.024/h: ~$45/month).
-  Stop when idle: `-var api_desired_count=0` and `aws rds stop-db-instance`; the ALB can't be stopped, only
-  removed (see `infra/README.md`).
-- **Deploys:** merge a PR into `main`, read the plan on the Deploy run, Approve (`infra/README.md` → "Deploy a new
-  version"). By hand only if GitHub Actions is unavailable (same section), and then update the SSM versions.
+- **Teardown (2026-12-23), each step with the user's "yes"** (the demo video was recorded first):
+  1. Read-only inventory: 90 resources in `infra/live` state; outside Terraform only task definition revisions,
+     2 automated RDS snapshots, service-owned network interfaces and CloudFront's own security group. Cost before:
+     ~$1.47–1.50/day (RDS, ALB, ECS, public IPv4).
+  2. Files bucket listed (5 files, 5.5 MB; the user had copies). No final RDS snapshot (demo data only).
+  3. The user disabled the Deploy workflow in GitHub (API: `disabled_manually`, no run waiting).
+  4. `deletion_protection = false` applied alone (saved plan, 1 change), verified with `describe-db-instances`.
+  5. Saved `plan -destroy` (90) applied 03:02–03:18 IST: no errors, no `DependencyViolation`. `rds.tf` reverted.
+  6. Verified with each service's API (ap-south-1 + global): nothing with "clouddrive" in the name or tag left
+     except the state bucket; no network interfaces, Elastic IPs, snapshots, log groups, IAM roles, OIDC provider
+     or CloudFront resources. 18 task definition revisions (api 1–8, jobs 1–4, migrate 1–6) deregistered and
+     deleted. AWS service-linked roles (ECS, ELB, RDS, CloudFront) kept: AWS-owned, free.
+- **What is left in AWS:** only the state bucket `clouddrive-tfstate-<account>` (under a cent a month, kept for a
+  rebuild) and the hand-made $5 budget. **Nothing runs, no hourly costs.**
+- **What ran until 2026-12-23** (ap-south-1, account `<account>`), for the record:
+  - CloudFront `EJYNX5R80ACZR` → `https://d1hny9mjg573c.cloudfront.net` (gone; a rebuild gets a new URL).
+  - SPA build of `cfde735`; ECS service `clouddrive-dev-api` (1 ARM64 task, `cfde735`, task definition
+    `clouddrive-dev-api:8`); jobs `clouddrive-dev-jobs:4`. Images in ECR were `cfde735`, `e43bb55`, `d497167`,
+    `cd0d33d`; dd10575 deleted on 2026-12-15 (both repos), api:6 deregistered.
+  - RDS `clouddrive-dev`, internal ALB, files bucket, SES (sandbox), GitHub OIDC provider + `gha-*` roles, SSM, alarms.
+  - Cost while running: ~$45/month (RDS ~$0.021/h, API task + public IP ~$0.012/h, ALB ~$0.024/h).
+- **Deploys:** the Deploy workflow is **disabled**; merges to `main` run CI only. After a rebuild: Enable it in
+  GitHub, then merge a PR and Approve as before (`infra/README.md` → "Deploy a new version").
 
 **Start of the next session (checklist).**
 
@@ -478,14 +496,16 @@ It's the main learning phase, so it goes in **small sub-steps, each explained an
 2. Start Docker Desktop, `docker compose up -d --wait`; check whether the user's `npm run dev` is already running.
 3. Before any AWS command: ask the user to run `aws login`, check with `aws sts get-caller-identity`.
 4. ~~Idle-tab upload check~~: passed on 2026-12-13 (§0.6).
+5. AWS is torn down: work that needs it starts with `infra/README.md` → "Rebuild after a teardown" (with the
+   user's "yes", ~$45/month again). Local development and CI don't need AWS.
 
 **Next (each a small, approved sub-step, in this order).**
 
 1. ~~Step 10: background jobs + alarms~~: done on 2026-12-13 (see above).
 2. ~~CI/CD with GitHub Actions + OIDC~~: done on 2026-12-15 (see above).
-3. Custom domain (ACM, HTTPS on the ALB hop, TLS 1.2 minimum) — optional, needs a domain.
-4. Teardown drill (`terraform destroy` order, state bucket last) — when the user wants.
-5. `cross-spawn` chore (mid-December 2026, §0.6), ESLint `minimatch` upgrade. Now goes through a PR + deploy run.
+3. Custom domain (ACM, HTTPS on the ALB hop, TLS 1.2 minimum) — optional, needs a domain and a rebuild.
+4. ~~Teardown~~: done on 2026-12-23 (see above; state bucket kept for a rebuild).
+5. `cross-spawn` chore (mid-December 2026, §0.6), ESLint `minimatch` upgrade. Through a PR (CI only while Deploy is disabled).
 
 6. Inspect the workspace, then propose the Phase 8 step plan and **wait for approval**. Suggested order:
    1. **Dockerfile** (multi-stage, non-root, `npm ci --omit=dev`, healthcheck on `/api/health`) + local `docker run`.
