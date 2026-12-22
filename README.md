@@ -1,16 +1,22 @@
 # CloudDrive
 
-[![Deploy](https://github.com/abhicse12/CloudDrive/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/abhicse12/CloudDrive/actions/workflows/deploy.yml)
+[![CI](https://github.com/abhicse12/CloudDrive/actions/workflows/ci.yml/badge.svg)](https://github.com/abhicse12/CloudDrive/actions/workflows/ci.yml)
 
 A cloud file storage and sharing SaaS: upload, organise, preview and securely share files,
-with per-user storage quotas. **Deployed on AWS** (ECS Fargate, RDS, S3, CloudFront), built with
+with per-user storage quotas. **Ran on AWS** (ECS Fargate, RDS, S3, CloudFront), built with
 Terraform, and released by GitHub Actions after a manual approval, without any stored AWS keys.
 
 | Dashboard (dark)                                          | My Files (light)                                       |
 | --------------------------------------------------------- | ------------------------------------------------------ |
 | ![Dashboard in dark mode](docs/images/dashboard-dark.png) | ![My Files in light mode](docs/images/files-light.png) |
 
-> **Status:** Phases 1–7 (app, tests) complete; Phase 8 (AWS) live, including CI/CD.
+> **Status:** all 8 phases complete (app, tests, AWS deployment with CI/CD).
+> **The AWS environment was torn down on 2026-12-23 to save cost**, so the former CloudFront URL no
+> longer works. The sections below describe how it ran; it can be rebuilt from this repository
+> ([Rebuild on AWS](#rebuild-on-aws)).
+>
+> **Demo video:** _link coming soon_ <!-- TODO: add the demo video link -->
+>
 > [docs/PHASE-1-PLAN.md](docs/PHASE-1-PLAN.md) has the architecture, API design, roadmap and progress log;
 > [infra/README.md](infra/README.md) has the AWS setup and runbook.
 
@@ -85,8 +91,9 @@ flowchart LR
   security group only; secrets come from SSM at start-up and never appear in Terraform state.
 - **Infrastructure as code:** everything is Terraform (`infra/`), with `terraform test` guard rails
   (for example: the database stays private, GitHub can never change permissions).
-- **Cost:** about $45/month for this dev setup; no NAT gateway (the API has an outbound-only public
-  IP, and its security group admits traffic from the load balancer alone).
+- **Cost:** about $45/month for this dev setup while it ran; no NAT gateway (the API has an
+  outbound-only public IP, and its security group admits traffic from the load balancer alone).
+  Since the teardown only the Terraform state bucket is left (a few MB, well under a cent a month).
 
 ## Deployment
 
@@ -109,6 +116,28 @@ merge to main ─▶ CI again ─▶ plan: what changed since the LIVE version �
   failed health checks; rollback and roll-forward with zero downtime.
 
 Terraform itself is applied by hand from a laptop. Runbook: [infra/README.md](infra/README.md).
+
+The Deploy workflow is **disabled** in GitHub while the AWS environment is torn down, so a merge
+to `main` runs nothing against resources that no longer exist. CI still runs on every pull request.
+
+## Rebuild on AWS
+
+The Terraform state bucket (`infra/bootstrap`) was kept, so the stack can be created again from
+this repository. Step-by-step commands: [infra/README.md → Rebuild after a teardown](infra/README.md#rebuild-after-a-teardown).
+In short:
+
+1. `aws login`, then `terraform -chdir=infra/live init -backend-config=backend.hcl`.
+2. First apply with the API stopped (`-var image_tag=<commit> -var api_desired_count=0`): this
+   creates ECR, the VPC, RDS, CloudFront and the rest. Most of the time is spent waiting for RDS and CloudFront.
+3. Push both images to ECR, run the migration task, then apply again to start the API.
+4. Build and upload the web app, and record its version in SSM.
+5. Click the two confirmation emails again (SES sender and the alarm subscription).
+6. Enable the Deploy workflow in GitHub (Actions → Deploy → Enable workflow); from then on,
+   merges deploy as before.
+
+The app gets a **new** CloudFront URL (`terraform output app_url`); Terraform passes it to the API
+(`APP_URL`, `CORS_ORIGINS`) and to the files bucket's CORS rule by itself. Costs (~$1.50/day) start
+with the first apply.
 
 ## Tech stack
 
